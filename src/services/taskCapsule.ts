@@ -559,6 +559,9 @@ export function restoreHistory(messages: SavedMessage[]): {
   let latest: { capsule: SavedCapsule; at: number } | null = null;
   for (const { role, content, capsule } of messages) {
     if (role === "system") continue;
+    // A reply that came back empty says nothing, and read back it shows the
+    // model ending a turn on nothing. What surrounds it joins up
+    if (role === "assistant" && content.trim() === "" && !capsule) continue;
     const last = history.at(-1);
     if (last?.role === role) last.content += `\n\n${content}`;
     else history.push({ role, content });

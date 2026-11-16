@@ -1,6 +1,32 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { nativeHistory } from "./nativeHistory";
+import { nativeHistory, withoutBlankReplies } from "./nativeHistory";
+
+describe("withoutBlankReplies", () => {
+  const user = (content: string) => ({ role: "user" as const, content });
+  const reply = (content: string) => ({ role: "assistant" as const, content });
+
+  it("returns the same turns when no reply is blank", () => {
+    const turns = [user("a"), reply("b"), user("c")];
+    expect(withoutBlankReplies(turns)).toBe(turns);
+  });
+
+  it("drops a blank reply and joins the user messages around it", () => {
+    expect(
+      withoutBlankReplies([
+        user("a"),
+        reply("b"),
+        user("results"),
+        reply("\n\n"),
+        user("continue"),
+      ])
+    ).toEqual([user("a"), reply("b"), user("results\n\ncontinue")]);
+  });
+
+  it("drops a blank reply at the end", () => {
+    expect(withoutBlankReplies([user("a"), reply("")])).toEqual([user("a")]);
+  });
+});
 
 const call = (tool: string, args: string) =>
   `<tool_call>\n<server>filesystem</server>\n<tool>${tool}</tool>\n<arguments>${args}</arguments>\n</tool_call>`;

@@ -39,6 +39,7 @@ import {
 } from "./llamaServer/nativeCalls.js";
 import {
   nativeHistory,
+  withoutBlankReplies,
   type WireMessage,
 } from "./llamaServer/nativeHistory.js";
 import { isToolResultTurn } from "./contextBreakdown.js";
@@ -920,9 +921,11 @@ export class LlamaServerProvider {
    * `reasoning_content` (withRequestThinking).
    */
   private messages(extra?: ChatMessage) {
-    const turns = withRequestThinking(
-      [...this.history, ...(extra ? [extra] : [])],
-      this.thoughtFloor
+    const turns = withoutBlankReplies(
+      withRequestThinking(
+        [...this.history, ...(extra ? [extra] : [])],
+        this.thoughtFloor
+      )
     );
     const wire =
       this.nativeTools.length > 0

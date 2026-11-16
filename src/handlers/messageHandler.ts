@@ -13,7 +13,13 @@ import {
 import { readProjectFile } from "./projectFile";
 import { CLEAR_TO, COMPACT_AT } from "../services/historyCompaction";
 import { recallFor } from "./memoryRecall";
-import { checkPlan, planRemarks, takePlanNote } from "./sessionPlan";
+import {
+  checkPlan,
+  forgetPlanSeen,
+  planRemarks,
+  takePlanNote,
+} from "./sessionPlan";
+import { isCarryOn, resumeNote } from "./resumeNote";
 import { useConversationStore } from "@/stores/conversation-store";
 import { useTeamStore } from "@/stores/team-store";
 import { unbackedRoleNote } from "../agents/teamClaims";
@@ -265,6 +271,9 @@ export function createMessageHandler({
         // delegations (agents/teamPlan.ts), so the note that says "keep it
         // current with update_plan" is not sent
         const plan = useConversationStore.getState().currentConversation?.plan;
+        // Picking the task back up: the plan goes along whether or not the
+        // model was sent this version a moment ago
+        if (isCarryOn(content)) forgetPlanSeen(currentConversation.id);
         const planText = teamMode
           ? ""
           : takePlanNote(
@@ -291,6 +300,19 @@ export function createMessageHandler({
       if (currentConversation) {
         const recall = await recallFor(content, currentConversation.id);
         if (recall) messageWithContext += `\n\n${recall}`;
+      }
+
+      // How the last turn ended, when it did not end properly or the user
+      // asks for the work to go on (resumeNote.ts). Last, nearest the reply
+      if (currentConversation) {
+        const resume = resumeNote(
+          currentConversation.messages,
+          content,
+          teamMode
+            ? undefined
+            : useConversationStore.getState().currentConversation?.plan
+        );
+        if (resume) messageWithContext += `\n\n${resume}`;
       }
 
       if (options?.modelNote) messageWithContext += `\n\n${options.modelNote}`;
@@ -356,7 +378,8 @@ export function createMessageHandler({
       const onlyAnnounced =
         canRetry &&
         !refused &&
-        refersToFiles(content) &&
+        // "continue" names no file, and is answered with "I'll now write…"
+        (refersToFiles(content) || isCarryOn(content)) &&
         announcesWithoutActing(processedContent);
       const shouldRunMCPRetry = refused || onlyAnnounced;
 

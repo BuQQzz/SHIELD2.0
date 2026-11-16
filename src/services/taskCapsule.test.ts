@@ -513,6 +513,23 @@ describe("summariseOldest", () => {
   });
 });
 
+describe("restoreHistory with a reply that came back empty", () => {
+  it("leaves it out and joins what surrounds it", () => {
+    const { history } = restoreHistory([
+      { role: "user", content: "go" },
+      { role: "assistant", content: "<tool_call>x</tool_call>" },
+      { role: "user", content: "results" },
+      { role: "assistant", content: "\n\n" },
+      { role: "user", content: "continue" },
+    ]);
+    expect(history).toEqual([
+      { role: "user", content: "go" },
+      { role: "assistant", content: "<tool_call>x</tool_call>" },
+      { role: "user", content: "results\n\ncontinue" },
+    ]);
+  });
+});
+
 describe("restoreHistory", () => {
   const capsule: Capsule = {
     requests: ["build a search page"],

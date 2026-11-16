@@ -30,6 +30,30 @@ export type WireMessage =
     }
   | { role: "tool"; tool_call_id: string; content: string };
 
+/**
+ * The turns without replies that came back empty, the user messages around
+ * each joined into one. An empty assistant message teaches the model to end
+ * on nothing, and some providers refuse a request that holds one. Unchanged
+ * (the same array) when there is none.
+ */
+export function withoutBlankReplies(messages: ChatMessage[]): ChatMessage[] {
+  const blank = (m: ChatMessage) =>
+    m.role === "assistant" && m.content.trim() === "";
+  if (!messages.some(blank)) return messages;
+  const out: ChatMessage[] = [];
+  for (const message of messages) {
+    if (blank(message)) continue;
+    const last = out.at(-1);
+    if (last?.role === "user" && message.role === "user") {
+      out[out.length - 1] = {
+        ...last,
+        content: `${last.content}\n\n${message.content}`,
+      };
+    } else out.push(message);
+  }
+  return out;
+}
+
 const CALL =
   /<tool_call>\s*(?:<server>[^<]*<\/server>\s*)?<tool>([^<]+)<\/tool>\s*<arguments>([\s\S]*?)<\/arguments>\s*<\/tool_call>/g;
 const RESULT =
