@@ -262,6 +262,7 @@ function App() {
       : settings.system.systemPrompt,
     setSystemPrompt,
     modelName: currentModelConfig?.name,
+    hostedTools: currentModel?.nativeToolCalls === true,
     modelCapabilities: currentModelConfig?.capabilities,
     availableTools: toolPolicy.advertisedTools,
     allowedPaths: isCodeSession && !teamMode ? mcpAllowedPaths : [],
@@ -492,6 +493,7 @@ function App() {
     allowedPaths: mcpAllowedPaths,
     workspaceFolder: settings.mcp?.workspaceFolder,
     modelName: currentModelConfig?.name,
+    hostedTools: currentModel?.nativeToolCalls === true,
     sampling: modelSettings,
   });
 

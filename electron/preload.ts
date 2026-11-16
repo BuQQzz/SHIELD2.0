@@ -45,6 +45,7 @@ export interface ModelConfig {
   uri: string;
   contextSize?: number;
   allowLowMemory?: boolean;
+  nativeToolCalls?: boolean;
 }
 
 export interface ChatOptions {

@@ -30,6 +30,14 @@ export interface RemoteEndpoint {
    * is thrown away unless the provider says it was served that way.
    */
   requireZdr: boolean;
+  /**
+   * The provider says this model takes tool definitions: the tools are sent
+   * as `tools` and its calls come back as `tool_calls`. Without it the model
+   * writes calls as text, which a model trained on calls of its own does
+   * badly: DeepSeek mixed its DSML markup into SHIELD's form, and its
+   * provider answered a pure DSML call with an empty reply (2026-11-16).
+   */
+  tools?: boolean;
 }
 
 /** Finds a saved provider and its key; the ProviderStore in the main process */
@@ -113,6 +121,9 @@ const STANDARD_FIELDS = [
   "top_p",
 ] as const;
 
+/** Sent only to a model that takes tool definitions (RemoteEndpoint.tools) */
+const TOOL_FIELDS = ["tools", "tool_choice"] as const;
+
 /** A request written for llama-server, as one a hosted provider takes */
 export function adaptRequestBody(
   body: Record<string, unknown>,
@@ -121,6 +132,12 @@ export function adaptRequestBody(
   const adapted: Record<string, unknown> = { model: endpoint.model };
   for (const field of STANDARD_FIELDS) {
     if (body[field] !== undefined) adapted[field] = body[field];
+  }
+  // Only for a model known to take them: another may refuse the request
+  if (endpoint.tools) {
+    for (const field of TOOL_FIELDS) {
+      if (body[field] !== undefined) adapted[field] = body[field];
+    }
   }
   // The OpenRouter-compatible field the gateway reads: serve this request
   // only through providers that keep no copy of it

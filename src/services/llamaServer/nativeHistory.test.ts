@@ -9,6 +9,33 @@ const result = (tool: string, body: string) =>
 const results = (...blocks: string[]) =>
   `You executed ${blocks.length} tool call(s). Here are the results:\n\n${blocks.join("\n\n")}\n\nIf you need another tool to finish the request, call it now.`;
 
+describe("nativeHistory with the request's tools", () => {
+  const turns = [
+    { role: "user" as const, content: "list it" },
+    {
+      role: "assistant" as const,
+      content:
+        '<tool_call>\n<server>filesystem</server>\n<tool>filesystem</tool>\n<arguments>{"list_directory":"x"}</arguments>\n</tool_call>',
+    },
+    {
+      role: "user" as const,
+      content:
+        "<tool_result trusted=\"false\">\n<tool>filesystem</tool>\n<error>There is no tool called 'filesystem'.</error>\n</tool_result>",
+    },
+  ];
+
+  it("leaves a call to a tool the request does not declare as text", () => {
+    expect(nativeHistory(turns, new Set(["list_directory"]))).toEqual(turns);
+  });
+
+  it("sends it natively when the tool is declared, or no list is given", () => {
+    expect(nativeHistory(turns, new Set(["filesystem"]))[1]).toHaveProperty(
+      "tool_calls"
+    );
+    expect(nativeHistory(turns)[1]).toHaveProperty("tool_calls");
+  });
+});
+
 describe("nativeHistory", () => {
   it("sends calls as tool_calls and each result as a tool message", () => {
     const wire = nativeHistory([

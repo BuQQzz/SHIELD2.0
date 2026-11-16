@@ -81,4 +81,10 @@ export interface ModelConfig {
   contextSize?: number;
   /** The user chose to load despite a low-memory warning */
   allowLowMemory?: boolean;
+  /**
+   * A hosted model whose provider takes tool definitions for it: set by the
+   * main process when it attaches (ModelRuntime.loadRemote). A local model's
+   * comes from the catalog instead (config/models.ts).
+   */
+  nativeToolCalls?: boolean;
 }

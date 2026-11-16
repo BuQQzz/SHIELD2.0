@@ -240,6 +240,12 @@ export class ModelRuntime {
               : "default, the provider did not say"
       })`
     );
+    // Native tool calls only where the provider's catalog says the model
+    // takes tool definitions; any other model writes its calls as text
+    const tools = catalog?.tools === true;
+    console.log(
+      `[Remote] Tool calls for ${parsed.model}: ${tools ? "native (the catalog lists tools)" : "as text (the catalog does not list tools, or there is none)"}`
+    );
     await this.remote.attach(
       {
         providerId: provider.id,
@@ -249,11 +255,12 @@ export class ModelRuntime {
         model: parsed.model,
         contextSize,
         requireZdr,
+        tools,
       },
       this.systemPrompt
     );
     this.engine = "remote";
-    this.remoteModel = { ...config, contextSize };
+    this.remoteModel = { ...config, contextSize, nativeToolCalls: tools };
     return {};
   }
 

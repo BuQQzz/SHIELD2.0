@@ -25,6 +25,8 @@ interface UseMCPSystemPromptProps {
   setSystemPrompt: (prompt: string, tools?: ToolDefinition[]) => Promise<void>;
   /** Optional: Model name for model-specific prompts */
   modelName?: string;
+  /** The loaded hosted model takes tool definitions (ModelInfo.nativeToolCalls) */
+  hostedTools?: boolean;
   /** Optional: Model capabilities for capability-based prompts */
   modelCapabilities?: {
     toolCalling?: boolean;
@@ -57,6 +59,7 @@ export function useMCPSystemPrompt({
   baseSystemPrompt,
   setSystemPrompt,
   modelName,
+  hostedTools = false,
   modelCapabilities,
   availableTools,
   toolsLoading = false,
@@ -77,7 +80,7 @@ export function useMCPSystemPrompt({
     () => getCapabilitiesFromModel(modelCapabilities || {}),
     [modelCapabilities]
   );
-  const nativeTools = usesNativeToolCalling(modelName ?? "");
+  const nativeTools = usesNativeToolCalling(modelName ?? "", hostedTools);
 
   useEffect(() => {
     console.log("[MCP] System prompt effect triggered", {

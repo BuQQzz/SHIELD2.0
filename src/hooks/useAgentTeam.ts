@@ -50,6 +50,8 @@ interface UseAgentTeamProps {
   allowedPaths: string[];
   workspaceFolder?: string;
   modelName?: string;
+  /** The loaded hosted model takes tool definitions (ModelInfo.nativeToolCalls) */
+  hostedTools?: boolean;
   sampling: Sampling;
 }
 
@@ -101,6 +103,7 @@ export function useAgentTeam({
   allowedPaths,
   workspaceFolder,
   modelName,
+  hostedTools = false,
   sampling,
 }: UseAgentTeamProps) {
   /** What the running sub-agent last did, for the UI */
@@ -120,7 +123,7 @@ export function useAgentTeam({
       if (!isDelegateTool(request.tool)) return handleToolCallRequest(request);
       const team = teamFor(conversationId ?? "no-conversation");
       // Agents call tools natively when the model does, as the main session
-      const native = usesNativeToolCalling(modelName ?? "");
+      const native = usesNativeToolCalling(modelName ?? "", hostedTools);
       const roleTools = (spec: {
         role: Parameters<typeof toolsForRole>[0];
       }) => [
@@ -200,6 +203,7 @@ export function useAgentTeam({
       allowedPaths,
       workspaceFolder,
       modelName,
+      hostedTools,
       sampling,
       conversationId,
     ]

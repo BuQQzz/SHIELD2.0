@@ -43,15 +43,23 @@ const RESULTS_INTRO =
  * that answered it, in the native form. A pair that does not line up (as
  * many results as calls, the same tools in order, arguments that are JSON)
  * is left as text: a request the template cannot render fails outright.
+ *
+ * `known`: the tools the request declares. A call to any other name stays
+ * as text: a hosted provider may refuse a history that calls a function the
+ * request does not define, and a chat begun with calls as text holds some
+ * ("filesystem", "tool_call": DeepSeek's garbled ones, 2026-11-16).
  */
-export function nativeHistory(messages: ChatMessage[]): WireMessage[] {
+export function nativeHistory(
+  messages: ChatMessage[],
+  known?: ReadonlySet<string>
+): WireMessage[] {
   const out: WireMessage[] = [];
   for (let i = 0; i < messages.length; i++) {
     const message = messages[i]!;
     const next = messages[i + 1];
     const pair =
       message.role === "assistant" && next?.role === "user"
-        ? asNative(message.content, next.content, i, message.reasoning)
+        ? asNative(message.content, next.content, i, message.reasoning, known)
         : null;
     if (!pair) {
       out.push(message);
@@ -67,7 +75,8 @@ function asNative(
   reply: string,
   results: string,
   at: number,
-  reasoning?: string
+  reasoning?: string,
+  known?: ReadonlySet<string>
 ): WireMessage[] | null {
   const calls = [...reply.matchAll(CALL)];
   if (calls.length === 0) return null;
@@ -79,6 +88,7 @@ function asNative(
     const name = call[1]!.trim();
     const args = call[2]!.trim();
     if (answers[k]![1]!.trim() !== name || !isJsonObject(args)) return null;
+    if (known && !known.has(name)) return null;
     toolCalls.push({
       id: `call_${at}_${k}`,
       type: "function",

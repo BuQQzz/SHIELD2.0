@@ -643,9 +643,17 @@ export function detectModelFamily(modelName: string): ModelFamily {
   return "generic";
 }
 
-/** Native tool transport is supported only for the Gemma 4 model family. */
-export function usesNativeToolCalling(modelName: string): boolean {
-  if (modelName.toLowerCase().startsWith("remote:")) return false;
+/**
+ * Whether the model's tools go to it as definitions and its calls come back
+ * structured. Local: the Gemma 4 family and the catalog's nativeToolCalls
+ * models. Hosted: only a model whose provider said it takes tool
+ * definitions when it was attached (`hostedTools`, ModelInfo.nativeToolCalls).
+ */
+export function usesNativeToolCalling(
+  modelName: string,
+  hostedTools = false
+): boolean {
+  if (modelName.toLowerCase().startsWith("remote:")) return hostedTools;
   return (
     /(?:^|[^a-z0-9])gemma[-_ ]?4(?=$|[^a-z0-9])/i.test(modelName) ||
     MODEL_CATALOG.some(

@@ -125,6 +125,21 @@ describe("adaptRequestBody", () => {
     });
   });
 
+  it("sends tool definitions only to a model that takes them", () => {
+    const withTools = {
+      ...llamaBody,
+      tools: [{ type: "function", function: { name: "read_text_file" } }],
+      tool_choice: "none",
+    };
+    expect(adaptRequestBody(withTools, endpoint)).not.toHaveProperty("tools");
+    expect(adaptRequestBody(withTools, endpoint)).not.toHaveProperty(
+      "tool_choice"
+    );
+    const adapted = adaptRequestBody(withTools, { ...endpoint, tools: true });
+    expect(adapted.tools).toEqual(withTools.tools);
+    expect(adapted.tool_choice).toBe("none");
+  });
+
   it("does not ask when it is not required", () => {
     expect(
       adaptRequestBody(llamaBody, { ...endpoint, requireZdr: false })
