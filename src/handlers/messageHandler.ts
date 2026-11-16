@@ -444,6 +444,7 @@ export function createMessageHandler({
           workspaceFolder: settings.mcp.workspaceFolder,
           isStopped: () => useGenerationStore.getState().stopRequested,
           readFile: readProjectFile,
+          retryEmptyReply: true,
           remindToRun: Boolean(
             getModelById(
               useConversationStore.getState().currentConversation?.modelId ?? ""
