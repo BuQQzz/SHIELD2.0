@@ -8,7 +8,7 @@
  * One turn at a time across desktop and phone: a phone message while
  * anything runs gets "busy".
  */
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ErrorCode,
   ModelState,
@@ -34,6 +34,14 @@ export interface PhoneBridgeProps {
   isModelLoaded: boolean;
   isModelLoading: boolean;
   model: { id: string; name: string; remote?: boolean } | null;
+  /** Models the phone can switch to: installed here, plus the loaded one */
+  models: PhoneModel[];
+  /** Why the last load failed, if it did */
+  loadError: string | null;
+  /** The desktop is asking whether to load despite low free memory */
+  lowMemory: boolean;
+  /** Loads a model the phone picked; the phone user already confirmed */
+  loadModel: (id: string) => void;
   permissionMode: PermissionMode;
   /** The composer's send: resolves when the turn is over */
   send: (text: string) => Promise<void>;
@@ -44,6 +52,19 @@ export interface PhoneBridgeProps {
   newChat: () => void;
   markPhoneChat: () => void;
   setPermissionMode: (mode: PermissionMode) => Promise<void>;
+}
+
+/** "12.3 GB" as the library writes sizes, in bytes; undefined if unreadable */
+export function parseModelSize(size: string | undefined): number | undefined {
+  const m = size?.match(/^([\d.]+)\s*GB$/i);
+  return m ? Math.round(Number(m[1]) * 1e9) : undefined;
+}
+
+export interface PhoneModel {
+  id: string;
+  name: string;
+  sizeBytes?: number;
+  remote?: boolean;
 }
 
 interface PendingSend {
@@ -73,6 +94,8 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
   const active = useRef<ActiveTurn | null>(null);
   const pendingSend = useRef<PendingSend | null>(null);
   const seen = useRef<string[]>([]);
+  /** A load the phone asked for, until it ends */
+  const [phoneLoad, setPhoneLoad] = useState<{ modelId: string; requestId: string; started: boolean } | null>(null);
 
   const reply = useCallback((frame: PcFrame, connectionId?: string) => {
     phone()?.send(frame, connectionId);
@@ -213,16 +236,28 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
           return;
         }
         case "model.list": {
-          const items = p.model ? [{ id: p.model.id, name: p.model.name, ...(p.model.remote ? { remote: true } : {}) }] : [];
+          const items = p.models.map((m) => ({
+            id: m.id,
+            name: m.name,
+            ...(m.sizeBytes ? { sizeBytes: m.sizeBytes } : {}),
+            ...(m.remote ? { remote: true } : {}),
+          }));
           return reply({ type: "models", requestId: frame.requestId, items }, connectionId);
         }
-        case "model.load":
-          return fail(
-            connectionId,
-            "bad_request",
-            "Switching models from the phone isn't available yet. Switch it on the desktop.",
-            frame.requestId
-          );
+        case "model.load": {
+          if (!p.models.some((m) => m.id === frame.modelId)) {
+            return fail(connectionId, "not_found", "That model isn't on the PC anymore.", frame.requestId);
+          }
+          if (p.isGenerating || p.isModelLoading || active.current) {
+            return fail(connectionId, "busy", "The PC is busy. Try again when the reply is done.", frame.requestId);
+          }
+          if (p.isModelLoaded && p.model?.id === frame.modelId) {
+            return reply({ type: "model.status", requestId: frame.requestId, state: "loaded", model: { id: p.model.id, name: p.model.name } }, connectionId);
+          }
+          setPhoneLoad({ modelId: frame.modelId, requestId: frame.requestId, started: false });
+          p.loadModel(frame.modelId);
+          return;
+        }
         case "settings.set":
           if (frame.values.permissionMode) {
             await p.setPermissionMode(frame.values.permissionMode);
@@ -249,11 +284,54 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
 
   // ── What a welcome frame needs ──────────────────────────────────────────
 
-  const modelState: ModelState = props.isModelLoaded && props.model
-    ? { state: "loaded", model: { id: props.model.id, name: props.model.name, ...(props.model.remote ? { remote: true } : {}) } }
-    : props.isModelLoading
-      ? { state: "loading" }
+  const loadingName = phoneLoad ? props.models.find((m) => m.id === phoneLoad.modelId)?.name : undefined;
+  const modelState: ModelState = props.isModelLoading
+    ? { state: "loading", ...(phoneLoad && loadingName ? { model: { id: phoneLoad.modelId, name: loadingName } } : {}) }
+    : props.isModelLoaded && props.model
+      ? { state: "loaded", model: { id: props.model.id, name: props.model.name, ...(props.model.remote ? { remote: true } : {}) } }
       : { state: "none" };
+
+  // A load the phone started: once it is under way and then over, tell the
+  // phones how it went when it didn't end with that model loaded
+  const { isModelLoading, isModelLoaded, loadError, lowMemory } = props;
+  const loadedId = props.model?.id;
+  useEffect(() => {
+    if (!phoneLoad) return;
+    if (isModelLoading) {
+      if (!phoneLoad.started) setPhoneLoad({ ...phoneLoad, started: true });
+      return;
+    }
+    if (lowMemory) {
+      reply({
+        type: "model.status",
+        requestId: phoneLoad.requestId,
+        state: "failed",
+        error: "The PC is low on free memory for that model. Confirm on the desktop to load it anyway.",
+      });
+      setPhoneLoad(null);
+      return;
+    }
+    if (!phoneLoad.started) return;
+    if (!(isModelLoaded && loadedId === phoneLoad.modelId)) {
+      reply({
+        type: "model.status",
+        requestId: phoneLoad.requestId,
+        state: "failed",
+        error: loadError ?? "The model didn't load. Check SHIELD on the desktop.",
+      });
+    }
+    setPhoneLoad(null);
+  }, [phoneLoad, isModelLoading, isModelLoaded, loadedId, loadError, lowMemory, reply]);
+
+  // A load that never starts (the desktop refused it before loading)
+  useEffect(() => {
+    if (!phoneLoad || phoneLoad.started) return;
+    const timer = setTimeout(() => {
+      reply({ type: "model.status", requestId: phoneLoad.requestId, state: "failed", error: "The PC didn't start loading that model." });
+      setPhoneLoad(null);
+    }, 10_000);
+    return () => clearTimeout(timer);
+  }, [phoneLoad, reply]);
   const modelKey = JSON.stringify(modelState);
   useEffect(() => {
     phone()?.setState({ model: JSON.parse(modelKey) as ModelState });

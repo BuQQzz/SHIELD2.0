@@ -38,9 +38,8 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import dev.shield.android.ui.theme.Loading
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -136,7 +135,7 @@ private fun ToolSteps(m: UiMessage) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (running != null) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                Loading(20.dp)
             } else {
                 Box(Modifier.size(6.dp).background(scheme.outline, CircleShape))
             }
@@ -168,7 +167,7 @@ private fun ToolSteps(m: UiMessage) {
                             ToolState.Running -> null to scheme.onSurfaceVariant
                         }
                         if (icon != null) Icon(icon, null, Modifier.size(14.dp), tint = tint)
-                        else CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                        else Loading(18.dp)
                         Text(
                             t.label,
                             Modifier.padding(start = 10.dp),

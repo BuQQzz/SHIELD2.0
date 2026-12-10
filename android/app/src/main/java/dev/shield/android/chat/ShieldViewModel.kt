@@ -16,7 +16,13 @@ import dev.shield.android.protocol.ChatSend
 import dev.shield.android.protocol.ChatSummary
 import dev.shield.android.protocol.Chats
 import dev.shield.android.protocol.ChatsList
+import dev.shield.android.protocol.ErrorFrame
+import dev.shield.android.protocol.ModelInfo
+import dev.shield.android.protocol.ModelList
+import dev.shield.android.protocol.ModelLoad
+import dev.shield.android.protocol.ModelLoadState
 import dev.shield.android.protocol.ModelStatus
+import dev.shield.android.protocol.Models
 import dev.shield.android.protocol.TurnStop
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,13 +46,15 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     private val _chats = MutableStateFlow<List<ChatSummary>>(emptyList())
     val chats: StateFlow<List<ChatSummary>> = _chats.asStateFlow()
 
-    /** The model the desktop has loaded, kept current by model.status */
-    private val _modelName = MutableStateFlow<String?>(null)
-    val modelName: StateFlow<String?> = _modelName.asStateFlow()
+    /** The PC's model and what it could switch to, kept current by model.status */
+    private val _model = MutableStateFlow(ModelPanel())
+    val model: StateFlow<ModelPanel> = _model.asStateFlow()
 
     val pairing: StateFlow<Pairing?> = pairings.pairing.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private var chatsRequest: String? = null
+    private var modelsRequest: String? = null
+    private var loadRequest: String? = null
 
     init {
         viewModelScope.launch {
@@ -56,7 +64,14 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
             connection.frames.collect { frame ->
                 when (frame) {
                     is Chats -> if (frame.requestId == chatsRequest) _chats.value = frame.items
-                    is ModelStatus -> _modelName.value = frame.model?.name
+                    is ModelStatus -> onModelStatus(frame)
+                    is Models -> if (frame.requestId == modelsRequest) _model.update { it.copy(choices = frame.items) }
+                    is ErrorFrame -> when (frame.requestId) {
+                        null -> _chat.update { it.apply(frame) }
+                        modelsRequest -> _model.update { it.copy(choices = emptyList(), error = frame.message) }
+                        loadRequest -> loadFailed(frame.message)
+                        else -> _chat.update { it.apply(frame) }
+                    }
                     else -> _chat.update { it.apply(frame) }
                 }
             }
@@ -64,7 +79,8 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             connection.state.collect { s ->
                 if (s is ConnState.Connected) {
-                    _modelName.value = s.welcome.model.model?.name
+                    val m = s.welcome.model
+                    _model.update { it.copy(state = m.state, current = m.model, error = m.error) }
                     refreshChats()
                     // Catch up on a chat that was open when the connection dropped
                     _chat.value.chatId?.let { if (!_chat.value.busy) openChat(it) }
@@ -133,6 +149,41 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissNotice() = _chat.update { it.copy(notice = null) }
 
+    /** Asks the PC which models it has; the answer fills [ModelPanel.choices] */
+    fun listModels() {
+        val r = id()
+        modelsRequest = r
+        if (!connection.send(ModelList(r))) _model.update { it.copy(choices = emptyList()) }
+    }
+
+    /** Loads a model on the PC. Only after the user confirmed: the GPU is shared. */
+    fun loadModel(choice: ModelInfo) {
+        if (_chat.value.busy || _model.value.state == ModelLoadState.Loading) return
+        val r = id()
+        loadRequest = r
+        _model.update { it.copy(state = ModelLoadState.Loading, current = choice, error = null) }
+        if (!connection.send(ModelLoad(r, choice.id))) loadFailed("Not connected to your PC.")
+    }
+
+    private fun onModelStatus(f: ModelStatus) {
+        if (f.state == ModelLoadState.Failed) return loadFailed(f.error ?: "The model didn't load.")
+        _model.update {
+            it.copy(
+                state = f.state,
+                // A load that starts on the desktop may not name its model yet
+                current = f.model ?: if (f.state == ModelLoadState.Loading) it.current else null,
+                // An unload after a failed load keeps the reason in sight
+                error = if (f.state == ModelLoadState.None) it.error else null,
+            )
+        }
+    }
+
+    private fun loadFailed(message: String) {
+        loadRequest = null
+        _model.update { it.copy(state = ModelLoadState.None, current = null, error = message) }
+        _chat.update { it.copy(notice = message) }
+    }
+
     private fun id() = UUID.randomUUID().toString()
 
     private companion object {
@@ -144,3 +195,14 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "0"
     }
 }
+
+/** The PC's model as the top bar and the model card show it */
+data class ModelPanel(
+    val state: ModelLoadState = ModelLoadState.None,
+    /** Loaded, or being loaded */
+    val current: ModelInfo? = null,
+    /** What the PC offers; null until asked */
+    val choices: List<ModelInfo>? = null,
+    /** Why the last load failed */
+    val error: String? = null,
+)

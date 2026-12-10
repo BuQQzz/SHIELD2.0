@@ -76,7 +76,7 @@ import {
   type ModelOption,
 } from "./config/models";
 import { createAppShortcuts } from "./config/shortcuts";
-import { usePhoneBridge } from "./phone/usePhoneBridge";
+import { parseModelSize, usePhoneBridge } from "./phone/usePhoneBridge";
 import { isRemoteModelId } from "./services/remote/remoteEndpoint";
 import { shouldTurnTeamOff, teamAvailability } from "./agents/teamFit";
 import "./App.css";
@@ -611,6 +611,23 @@ function App() {
     ]
   );
 
+  // What the phone may switch to: the installed models SHIELD can run, and
+  // whatever is loaded now (a hosted model included)
+  const phoneModels = useMemo(() => {
+    const local = installedModels
+      .filter((m) => isRuntimeAvailable(m))
+      .map((m) => ({ id: m.id, name: m.displayName, sizeBytes: parseModelSize(m.size) }));
+    if (currentModel && !local.some((m) => m.id === currentModel.id)) {
+      local.unshift({
+        id: currentModel.id,
+        name: modelOptions.find((m) => m.id === currentModel.id)?.displayName ?? currentModel.name,
+        sizeBytes: undefined,
+        ...(isRemoteModelId(currentModel.id) ? { remote: true } : {}),
+      });
+    }
+    return local;
+  }, [installedModels, currentModel, modelOptions]);
+
   // The SHIELD phone app's turns run here, through the same send as the
   // composer (src/phone). Idle until a paired phone sends something.
   const { approveFromDesktop, denyFromDesktop } = usePhoneBridge({
@@ -631,10 +648,18 @@ function App() {
     model: currentModel
       ? {
           id: currentModel.id,
-          name: currentModel.name,
+          // The name the desktop's picker shows, not the file's
+          name: modelOptions.find((m) => m.id === currentModel.id)?.displayName ?? currentModel.name,
           remote: isRemoteModelId(currentModel.id),
         }
       : null,
+    models: phoneModels,
+    loadError: error,
+    lowMemory: memoryPrompt !== null,
+    loadModel: (id) => {
+      const option = modelOptions.find((m) => m.id === id);
+      if (option) void handleModelSelect(option);
+    },
     permissionMode: settings.mcp?.mode ?? "ask",
     send: (text) => handleSendMessage(text),
     stop: handleStopGenerating,

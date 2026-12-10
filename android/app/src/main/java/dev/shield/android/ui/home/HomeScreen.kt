@@ -123,7 +123,7 @@ fun HomeScreen(vm: ShieldViewModel) {
     val conn by vm.conn.collectAsState()
     val chat by vm.chat.collectAsState()
     val chats by vm.chats.collectAsState()
-    val model by vm.modelName.collectAsState()
+    val model by vm.model.collectAsState()
     val pairing by vm.pairing.collectAsState()
     var draft by rememberSaveable { mutableStateOf("") }
     val scheme = MaterialTheme.colorScheme
@@ -184,8 +184,16 @@ fun HomeScreen(vm: ShieldViewModel) {
                 BottomGlow(Modifier.align(Alignment.BottomCenter))
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                     TopBar(
-                        title = model ?: "SHIELD",
-                        conn = conn,
+                        title = {
+                            ModelPicker(
+                                panel = model,
+                                connected = conn is ConnState.Connected,
+                                busy = chat.busy,
+                                pcName = pairing?.pcName,
+                                onOpen = vm::listModels,
+                                onLoad = vm::loadModel,
+                            )
+                        },
                         onMenu = { scope.launch { drawer.open() } },
                         hosts = { HostPicker(conn, pairing, onRetry = vm::reconnect) },
                     )
@@ -279,22 +287,13 @@ fun HomeScreen(vm: ShieldViewModel) {
 }
 
 @Composable
-private fun TopBar(title: String, conn: ConnState, onMenu: () -> Unit, hosts: @Composable () -> Unit) {
+private fun TopBar(title: @Composable () -> Unit, onMenu: () -> Unit, hosts: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onMenu) { Icon(Icons.Rounded.Menu, contentDescription = "Chats") }
-        Spacer(Modifier.weight(1f))
-        Text(
-            title,
-            Modifier.padding(horizontal = 12.dp),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.weight(1f))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { title() }
         hosts()
     }
 }
