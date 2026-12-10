@@ -73,6 +73,7 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.datastore.preferences)
+    implementation(libs.code.scanner)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

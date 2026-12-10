@@ -1,12 +1,12 @@
 package dev.shield.android.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
@@ -28,25 +28,39 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,75 +72,163 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.shield.android.chat.ShieldViewModel
+import dev.shield.android.data.ConnState
+import dev.shield.android.ui.chat.ApprovalCard
+import dev.shield.android.ui.chat.MessageRow
 import dev.shield.android.ui.theme.LocalShieldColors
 import dev.shield.android.ui.theme.lifted
+import kotlinx.coroutines.launch
 
 /**
- * Home, as in the v3 mockup: a centered greeting, the connection chip, three
- * suggestions and a floating composer over a soft glow. Not wired to the
- * desktop yet; pairing (tracker 3.1) comes with the gateway.
+ * Home and chat in one screen, as in the v3 mockup: a centered greeting with
+ * the connection chip and suggestions until the first message, then the
+ * conversation. The drawer holds the chat list.
  */
 @Composable
-fun HomeScreen() {
-    var draft by remember { mutableStateOf("") }
-    var notice by remember { mutableStateOf<String?>(null) }
+fun HomeScreen(vm: ShieldViewModel) {
+    val conn by vm.conn.collectAsState()
+    val chat by vm.chat.collectAsState()
+    val chats by vm.chats.collectAsState()
+    val model by vm.modelName.collectAsState()
+    var draft by rememberSaveable { mutableStateOf("") }
     val scheme = MaterialTheme.colorScheme
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
-    Surface(Modifier.fillMaxSize(), color = scheme.background) {
-    Box(Modifier.fillMaxSize()) {
-        BottomGlow(Modifier.align(Alignment.BottomCenter))
+    LaunchedEffect(drawer.currentValue) {
+        if (drawer.currentValue == DrawerValue.Open) vm.refreshChats()
+    }
 
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            TopBar()
-            Column(
-                Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Greeting()
-                Spacer(Modifier.height(20.dp))
-                ConnectionChip(onClick = { notice = "Pairing with your PC arrives with the desktop gateway." })
-                Spacer(Modifier.height(28.dp))
-                Suggestions(onPick = { draft = it })
-                AnimatedVisibility(notice != null) {
-                    Text(
-                        notice.orEmpty(),
-                        Modifier.padding(top = 20.dp),
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            ModalDrawerSheet {
+                Spacer(Modifier.height(12.dp))
+                NavigationDrawerItem(
+                    label = { Text("New chat") },
+                    icon = { Icon(Icons.Rounded.Edit, null) },
+                    selected = false,
+                    onClick = {
+                        vm.newChat()
+                        scope.launch { drawer.close() }
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                Text(
+                    "Chats",
+                    Modifier.padding(start = 28.dp, top = 16.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurfaceVariant,
+                )
+                LazyColumn(Modifier.weight(1f)) {
+                    items(chats, key = { it.id }) { c ->
+                        NavigationDrawerItem(
+                            label = { Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            selected = c.id == chat.chatId,
+                            onClick = {
+                                vm.openChat(c.id)
+                                scope.launch { drawer.close() }
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
+                }
+                HorizontalDivider()
+                NavigationDrawerItem(
+                    label = { Text("Unpair this phone") },
+                    icon = { Icon(Icons.Rounded.LinkOff, null) },
+                    selected = false,
+                    onClick = { vm.unpair() },
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        },
+    ) {
+        Surface(Modifier.fillMaxSize(), color = scheme.background) {
+            Box(Modifier.fillMaxSize()) {
+                BottomGlow(Modifier.align(Alignment.BottomCenter))
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                    TopBar(title = model ?: "SHIELD", onMenu = { scope.launch { drawer.open() } })
+                    if (chat.messages.isEmpty() && !chat.loading) {
+                        Column(
+                            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Greeting()
+                            Spacer(Modifier.height(20.dp))
+                            ConnectionChip(conn, onClick = vm::reconnect)
+                            Spacer(Modifier.height(28.dp))
+                            Suggestions(onPick = { draft = it })
+                        }
+                    } else {
+                        val list = rememberLazyListState()
+                        val last = chat.messages.lastOrNull()
+                        // Follow the reply as it's written
+                        LaunchedEffect(chat.messages.size, last?.text?.length, last?.tools?.size) {
+                            if (chat.messages.isNotEmpty()) list.animateScrollToItem(chat.messages.size)
+                        }
+                        LazyColumn(
+                            Modifier.weight(1f).fillMaxWidth(),
+                            state = list,
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            item { Spacer(Modifier.height(4.dp)) }
+                            items(chat.messages, key = { it.id }) { m -> MessageRow(m) }
+                            item { Spacer(Modifier.height(8.dp)) }
+                        }
+                        if (conn !is ConnState.Connected) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                ConnectionChip(conn, onClick = vm::reconnect)
+                            }
+                        }
+                    }
+                    chat.approval?.let { ApprovalCard(it, onAllow = { vm.answer(true) }, onDeny = { vm.answer(false) }) }
+                    AnimatedVisibility(chat.notice != null) {
+                        Text(
+                            chat.notice.orEmpty(),
+                            Modifier.fillMaxWidth().clickable { vm.dismissNotice() }.padding(horizontal = 24.dp, vertical = 6.dp),
+                            color = scheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Composer(
+                        text = draft,
+                        onText = { draft = it },
+                        busy = chat.busy,
+                        enabled = conn is ConnState.Connected,
+                        onSend = {
+                            vm.send(draft)
+                            draft = ""
+                        },
+                        onStop = vm::stop,
                     )
                 }
             }
-            Composer(
-                text = draft,
-                onText = { draft = it },
-                onSend = {
-                    notice = "Not connected yet. Chat starts working once the phone is paired with SHIELD on your PC."
-                    draft = ""
-                },
-            )
         }
-    }
     }
 }
 
 @Composable
-private fun TopBar() {
+private fun TopBar(title: String, onMenu: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = {}) { Icon(Icons.Rounded.Menu, contentDescription = "Chats") }
+        IconButton(onClick = onMenu) { Icon(Icons.Rounded.Menu, contentDescription = "Chats") }
         Spacer(Modifier.weight(1f))
-        Row(
-            Modifier.clickable(onClick = {}).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("SHIELD", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Choose model", Modifier.size(20.dp))
-        }
+        Text(
+            title,
+            Modifier.padding(horizontal = 12.dp),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Spacer(Modifier.weight(1f))
         Spacer(Modifier.width(48.dp))
     }
@@ -175,21 +277,28 @@ fun ShieldMark(modifier: Modifier = Modifier, color: Color = MaterialTheme.color
 }
 
 @Composable
-private fun ConnectionChip(onClick: () -> Unit) {
+private fun ConnectionChip(conn: ConnState, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(50)
+    val (dot, label) = when (conn) {
+        is ConnState.Connected -> Color(0xFF2E9E5B) to "Connected · ${conn.welcome.pc.name}"
+        is ConnState.Connecting -> scheme.tertiary to "Connecting…"
+        is ConnState.Offline -> scheme.outline to "${conn.reason} · tap to retry"
+        is ConnState.Refused -> scheme.error to conn.message
+        ConnState.Unpaired -> scheme.outline to "Not paired"
+    }
     PressScale { interaction ->
         Surface(
             onClick = onClick,
             shape = shape,
             color = LocalShieldColors.current.card,
             interactionSource = interaction,
-            modifier = Modifier.lifted(shape, 6.dp),
+            modifier = Modifier.padding(vertical = 4.dp).lifted(shape, 6.dp),
         ) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(scheme.outline, CircleShape))
+                Box(Modifier.size(8.dp).background(dot, CircleShape))
                 Spacer(Modifier.width(10.dp))
-                Text("Not paired · Pair with your PC", style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
+                Text(label, style = MaterialTheme.typography.labelLarge, color = scheme.onSurface, maxLines = 2)
             }
         }
     }
@@ -226,7 +335,14 @@ private fun Suggestions(onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun Composer(text: String, onText: (String) -> Unit, onSend: () -> Unit) {
+private fun Composer(
+    text: String,
+    onText: (String) -> Unit,
+    busy: Boolean,
+    enabled: Boolean,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(32.dp)
     val haptics = LocalHapticFeedback.current
@@ -236,7 +352,7 @@ private fun Composer(text: String, onText: (String) -> Unit, onSend: () -> Unit)
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp).lifted(shape, 12.dp),
     ) {
         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = {}) { Icon(Icons.Rounded.Add, contentDescription = "Add") }
+            IconButton(onClick = {}, enabled = false) { Icon(Icons.Rounded.Add, contentDescription = "Add (coming later)") }
             TextField(
                 value = text,
                 onValueChange = onText,
@@ -250,7 +366,7 @@ private fun Composer(text: String, onText: (String) -> Unit, onSend: () -> Unit)
                     unfocusedIndicatorColor = Color.Transparent,
                 ),
             )
-            val canSend = text.isNotBlank()
+            val canSend = busy || (enabled && text.isNotBlank())
             val sendScale by animateFloatAsState(
                 if (canSend) 1f else 0.85f,
                 MaterialTheme.motionScheme.fastSpatialSpec(),
@@ -260,7 +376,7 @@ private fun Composer(text: String, onText: (String) -> Unit, onSend: () -> Unit)
                 Surface(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                        onSend()
+                        if (busy) onStop() else onSend()
                     },
                     enabled = canSend,
                     shape = CircleShape,
@@ -270,7 +386,11 @@ private fun Composer(text: String, onText: (String) -> Unit, onSend: () -> Unit)
                     modifier = Modifier.size(48.dp).scale(sendScale),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Send")
+                        if (busy) {
+                            Icon(Icons.Rounded.Stop, contentDescription = "Stop")
+                        } else {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Send")
+                        }
                     }
                 }
             }
@@ -280,7 +400,7 @@ private fun Composer(text: String, onText: (String) -> Unit, onSend: () -> Unit)
 
 /** Springy squish on press, from the Expressive motion scheme. */
 @Composable
-private fun PressScale(content: @Composable (MutableInteractionSource) -> Unit) {
+fun PressScale(content: @Composable (MutableInteractionSource) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -293,7 +413,7 @@ private fun PressScale(content: @Composable (MutableInteractionSource) -> Unit) 
 
 /** The wallpaper-colored glow; breathes slowly. Calm at rest. */
 @Composable
-private fun BottomGlow(modifier: Modifier = Modifier) {
+fun BottomGlow(modifier: Modifier = Modifier) {
     val glow = LocalShieldColors.current.glow
     val breath by rememberInfiniteTransition(label = "glow").animateFloat(
         0.85f, 1f,

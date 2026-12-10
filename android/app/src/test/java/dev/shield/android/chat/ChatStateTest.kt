@@ -1,0 +1,85 @@
+package dev.shield.android.chat
+
+import dev.shield.android.data.Pairing
+import dev.shield.android.protocol.ApprovalKind
+import dev.shield.android.protocol.ClosedBy
+import dev.shield.android.protocol.ClosedDecision
+import dev.shield.android.protocol.ErrorCode
+import dev.shield.android.protocol.ErrorFrame
+import dev.shield.android.protocol.Role
+import dev.shield.android.protocol.Stats
+import dev.shield.android.protocol.ToolState
+import dev.shield.android.protocol.ToolSummary
+import dev.shield.android.protocol.TurnApproval
+import dev.shield.android.protocol.TurnApprovalClosed
+import dev.shield.android.protocol.TurnEnded
+import dev.shield.android.protocol.TurnOutcome
+import dev.shield.android.protocol.TurnStarted
+import dev.shield.android.protocol.TurnToken
+import dev.shield.android.protocol.TurnTool
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChatStateTest {
+    private fun started(): ChatState = ChatState()
+        .sent("r1", "u1", "What's big on D?")
+        .apply(TurnStarted("r1", "c1", "t1", "t1-user", "t1-reply"))
+
+    @Test
+    fun streamsTextToolsAndEnds() {
+        var s = started()
+        assertTrue(s.busy)
+        assertEquals("c1", s.chatId)
+        s = s.apply(TurnToken("t1", 0, "Check"))
+            .apply(TurnToken("t1", 1, "ing <tool"))
+            .apply(TurnToken("t1", 2, "Checking.", reset = true))
+            .apply(TurnTool("t1", ToolSummary("a", "list_directory", "Listing D:\\", ToolState.Running)))
+            .apply(TurnTool("t1", ToolSummary("a", "list_directory", "List D:\\", ToolState.Done)))
+            .apply(TurnToken("t2", 0, "someone else's turn"))
+            .apply(TurnEnded("t1", TurnOutcome.Done, stats = Stats(120, 41.2), title = "Big files"))
+        val reply = s.messages.last()
+        assertEquals("t1-reply", reply.id)
+        assertEquals("Checking.", reply.text)
+        assertEquals(listOf("List D:\\"), reply.tools.map { it.label })
+        assertFalse(reply.live)
+        assertEquals(120, reply.stats?.tokens)
+        assertEquals("Big files", s.title)
+        assertFalse(s.busy)
+    }
+
+    @Test
+    fun approvalOpensAndCloses() {
+        var s = started().apply(
+            TurnApproval("t1", "ap1", "x", ApprovalKind.Command, "Run this command?", "Remove-Item x", warnings = listOf("Can't be undone")),
+        )
+        assertEquals("Remove-Item x", s.approval?.detail)
+        s = s.apply(TurnApprovalClosed("ap1", ClosedDecision.AllowOnce, ClosedBy.Desktop))
+        assertNull(s.approval)
+    }
+
+    @Test
+    fun aRefusedSendKeepsTheMessageAndSaysWhy() {
+        val s = ChatState().sent("r1", "u1", "hi").apply(ErrorFrame("r1", ErrorCode.Busy, "SHIELD is working on another reply."))
+        assertEquals(listOf(Role.User), s.messages.map { it.role })
+        assertEquals("SHIELD is working on another reply.", s.notice)
+        assertFalse(s.busy)
+    }
+
+    @Test
+    fun aFailedTurnSaysSo() {
+        val s = started().apply(TurnEnded("t1", TurnOutcome.Failed, error = "Model crashed"))
+        assertEquals("Model crashed", s.messages.last().failed)
+    }
+
+    @Test
+    fun readsThePairingLink() {
+        val p = Pairing.parse("shield://pair?host=192.168.1.20&port=8765&token=abcdefghijklmnopqrstu&name=DESKTOP-1&alt=100.90.1.2")!!
+        assertEquals(listOf("192.168.1.20", "100.90.1.2"), p.hosts)
+        assertEquals("DESKTOP-1", p.pcName)
+        assertNull(Pairing.parse("https://example.com/?host=x"))
+        assertNull(Pairing.parse("shield://pair?host=x&port=8765&token=short"))
+    }
+}
