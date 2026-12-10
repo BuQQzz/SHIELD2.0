@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.Shield" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/shield_bg</item>
+    </style>
+</resources>

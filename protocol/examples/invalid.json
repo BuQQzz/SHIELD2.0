@@ -9,5 +9,5 @@
   { "name": "settings.set with an unknown mode", "message": { "type": "settings.set", "requestId": "r1", "values": { "permissionMode": "yolo" } } },
   { "name": "turn.token without seq", "message": { "type": "turn.token", "turnId": "t_1", "text": "hi" } },
   { "name": "extra property", "message": { "type": "ping", "requestId": "r1", "debug": true } },
-  { "name": "bad wake MAC", "message": { "type": "welcome", "protocol": 0, "pc": { "name": "PC", "appVersion": "0.4.1", "wakeMacs": ["a8-a1-59-12-34-56"] }, "settings": {}, "model": { "type": "model.status", "state": "none" } } }
+  { "name": "bad wake MAC", "message": { "type": "welcome", "protocol": 0, "pc": { "name": "PC", "appVersion": "0.4.1", "wakeMacs": ["a8-a1-59-12-34-56"] }, "settings": {}, "model": { "state": "none" } } }
 ]

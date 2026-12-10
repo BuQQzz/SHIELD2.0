@@ -265,7 +265,7 @@
           }
         },
         "settings": { "$ref": "#/$defs/settingsValues" },
-        "model": { "$ref": "#/$defs/modelStatus" },
+        "model": { "$ref": "#/$defs/modelState" },
         "activeTurn": {
           "type": "object",
           "required": ["chatId", "turnId"],
@@ -416,8 +416,20 @@
         "items": { "type": "array", "items": { "$ref": "#/$defs/modelInfo" } }
       }
     },
+    "modelState": {
+      "description": "What the PC has loaded; inside welcome.",
+      "type": "object",
+      "required": ["state"],
+      "additionalProperties": false,
+      "properties": {
+        "state": { "enum": ["none", "loading", "loaded", "failed"] },
+        "model": { "$ref": "#/$defs/modelInfo" },
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "error": { "type": "string" }
+      }
+    },
     "modelStatus": {
-      "description": "PC -> phone. Sent in welcome, after model.load, and whenever the loaded model changes.",
+      "description": "PC -> phone. Sent after model.load and whenever the loaded model changes.",
       "type": "object",
       "required": ["type", "state"],
       "additionalProperties": false,

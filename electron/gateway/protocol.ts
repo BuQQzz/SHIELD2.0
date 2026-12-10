@@ -108,20 +108,23 @@ export interface SettingsSet { type: "settings.set"; requestId: string; values: 
 
 // ── PC → phone ──────────────────────────────────────────────────────────
 
-export interface ModelStatus {
-  type: "model.status";
-  requestId?: string;
+/** What the PC has loaded; inside welcome */
+export interface ModelState {
   state: "none" | "loading" | "loaded" | "failed";
   model?: ModelInfo;
   progress?: number;
   error?: string;
+}
+export interface ModelStatus extends ModelState {
+  type: "model.status";
+  requestId?: string;
 }
 export interface Welcome {
   type: "welcome";
   protocol: 0;
   pc: { name: string; appVersion: string; wakeMacs?: string[] };
   settings: SettingsValues;
-  model: ModelStatus;
+  model: ModelState;
   activeTurn?: { chatId: string; turnId: string };
 }
 export interface Pong { type: "pong"; requestId?: string }

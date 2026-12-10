@@ -1,7 +1,7 @@
 [
   { "name": "hello", "message": { "type": "hello", "protocol": 0, "token": "k3J9xq2LmP8vR4tW7yZ1aB5c", "device": { "name": "Pixel 10 Pro XL", "appVersion": "0.1.0" } } },
-  { "name": "welcome", "message": { "type": "welcome", "protocol": 0, "pc": { "name": "DESKTOP-PC", "appVersion": "0.4.1", "wakeMacs": ["A8:A1:59:12:34:56"] }, "settings": { "syncChats": true, "permissionMode": "auto" }, "model": { "type": "model.status", "state": "loaded", "model": { "id": "gemma-4-12b-q4km", "name": "Gemma 4 12B", "fitsInGpu": true } } } },
-  { "name": "welcome with a running turn", "message": { "type": "welcome", "protocol": 0, "pc": { "name": "DESKTOP-PC", "appVersion": "0.4.1" }, "settings": {}, "model": { "type": "model.status", "state": "none" }, "activeTurn": { "chatId": "c_42", "turnId": "t_7" } } },
+  { "name": "welcome", "message": { "type": "welcome", "protocol": 0, "pc": { "name": "DESKTOP-PC", "appVersion": "0.4.1", "wakeMacs": ["A8:A1:59:12:34:56"] }, "settings": { "syncChats": true, "permissionMode": "auto" }, "model": { "state": "loaded", "model": { "id": "gemma-4-12b-q4km", "name": "Gemma 4 12B", "fitsInGpu": true } } } },
+  { "name": "welcome with a running turn", "message": { "type": "welcome", "protocol": 0, "pc": { "name": "DESKTOP-PC", "appVersion": "0.4.1" }, "settings": {}, "model": { "state": "none" }, "activeTurn": { "chatId": "c_42", "turnId": "t_7" } } },
   { "name": "ping", "message": { "type": "ping", "requestId": "r1" } },
   { "name": "pong", "message": { "type": "pong", "requestId": "r1" } },
   { "name": "chats.list", "message": { "type": "chats.list", "requestId": "r2", "limit": 50 } },
