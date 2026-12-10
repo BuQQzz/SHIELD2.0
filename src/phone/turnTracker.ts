@@ -12,6 +12,7 @@ import type {
   TurnApprovalClosed,
 } from "../../electron/gateway/protocol";
 import { toolLabel, toolStepFromResult, toPhoneStats, type SavedMessage } from "./chatView";
+import { streamingToolCallPreview, stripToolCallMarkup } from "../handlers/toolCallParsing";
 
 /** The parts of the desktop's pending approval the phone shows */
 export interface PendingApproval {
@@ -82,11 +83,14 @@ export class TurnTracker {
 
   /** The reply as the phone should show it so far */
   static replyText(snapshot: Pick<TurnSnapshot, "messages" | "streaming">): string {
+    // Call markup becomes tool steps, as on the desktop. While streaming,
+    // an unfinished call is held back so the phone never shows `<tool_ca…`.
     const parts = snapshot.messages
       .filter((m) => m.role === "assistant" && !m.toolResult)
-      .map((m) => m.content)
+      .map((m) => stripToolCallMarkup(m.content))
       .filter((t) => t.trim() !== "");
-    if (snapshot.streaming.trim() !== "") parts.push(snapshot.streaming);
+    const streaming = streamingToolCallPreview(snapshot.streaming).text;
+    if (streaming.trim() !== "") parts.push(streaming);
     return parts.join("\n\n");
   }
 

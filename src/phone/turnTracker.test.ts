@@ -50,11 +50,11 @@ describe("TurnTracker", () => {
 
   it("replaces the text when the desktop rewrites it", () => {
     const { frames, t, snap } = track();
-    t.update(snap({ streaming: 'Checking. <tool_call>{"name":"list' }));
+    t.update(snap({ streaming: "Checking the C drive" }));
     t.flushText();
-    t.update(snap({ messages: [reply("a1", "Checking.")] }));
+    t.update(snap({ messages: [reply("a1", "Checking the D drive.")] }));
     t.flushText();
-    expect(frames[1]).toEqual({ type: "turn.token", turnId: "t1", seq: 1, text: "Checking.", reset: true });
+    expect(frames[1]).toEqual({ type: "turn.token", turnId: "t1", seq: 1, text: "Checking the D drive.", reset: true });
   });
 
   it("reports a running tool, then its result under the same id", () => {
@@ -161,5 +161,22 @@ describe("chat view", () => {
   it("labels unknown and connector tools in plain words", () => {
     expect(toolLabel("github__create_issue", undefined, false)).toBe("Create issue");
     expect(toolLabel("web_search", "llama.cpp release", true)).toBe("Searching the web for llama.cpp release");
+  });
+});
+
+describe("tool call markup", () => {
+  const call = '<tool_call> web web_search {"query":"science papers per year"} </tool_call>';
+
+  it("never reaches the phone as reply text, finished or still streaming", () => {
+    const text = TurnTracker.replyText({
+      messages: [reply("a1", `Let me search first.\n\n${call}`)],
+      streaming: 'Good sources found.\n\n<tool_call> web fetch_page {"url":"https://ex',
+    });
+    expect(text).toBe("Let me search first.\n\nGood sources found.");
+  });
+
+  it("is left out of a chat reopened from history", () => {
+    const out = toPhoneMessages([user("u1", "Graph it"), reply("a1", `Searching.\n${call}`), reply("a2", "Here it is.")]);
+    expect(out[1]?.text).toBe("Searching.\n\nHere it is.");
   });
 });

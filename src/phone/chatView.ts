@@ -10,6 +10,7 @@ import type {
   Stats,
   ToolSummary,
 } from "../../electron/gateway/protocol";
+import { stripToolCallMarkup } from "../handlers/toolCallParsing";
 
 /** The parts of a saved desktop message the phone needs */
 export interface SavedMessage {
@@ -125,18 +126,20 @@ export function toPhoneMessages(messages: SavedMessage[]): PhoneMessage[] {
       continue;
     }
     // Everything between two things the user typed is one reply: text,
-    // tool steps, more text
+    // tool steps, more text. The model's call markup is shown as tool
+    // steps, never as text, the same as on the desktop.
     const stats = toPhoneStats(m.stats);
+    const text = stripToolCallMarkup(m.content);
     const prev = out[out.length - 1];
     if (prev?.role === "assistant") {
       flushTools();
-      prev.text = [prev.text, m.content].filter((t) => t !== "").join("\n\n");
+      prev.text = [prev.text, text].filter((t) => t !== "").join("\n\n");
       if (stats) prev.stats = stats;
     } else {
       out.push({
         id: m.id,
         role: "assistant",
-        text: m.content,
+        text,
         createdAt: iso(m.timestamp),
         ...(tools.length > 0 ? { tools } : {}),
         ...(stats ? { stats } : {}),
