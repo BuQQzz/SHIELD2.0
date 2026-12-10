@@ -1,0 +1,13 @@
+[
+  { "name": "unknown type", "message": { "type": "chat.delete", "chatId": "c_1" } },
+  { "name": "hello without token", "message": { "type": "hello", "protocol": 0, "device": { "name": "Pixel" } } },
+  { "name": "hello with a short token", "message": { "type": "hello", "protocol": 0, "token": "abc", "device": { "name": "Pixel" } } },
+  { "name": "hello for a future protocol", "message": { "type": "hello", "protocol": 1, "token": "k3J9xq2LmP8vR4tW7yZ1aB5c", "device": { "name": "Pixel" } } },
+  { "name": "chat.send with empty text", "message": { "type": "chat.send", "requestId": "r1", "text": "", "clientMessageId": "p1" } },
+  { "name": "approval with always allow", "message": { "type": "approval.answer", "approvalId": "a_1", "decision": "always_allow" } },
+  { "name": "settings.set with nothing", "message": { "type": "settings.set", "requestId": "r1", "values": {} } },
+  { "name": "settings.set with an unknown mode", "message": { "type": "settings.set", "requestId": "r1", "values": { "permissionMode": "yolo" } } },
+  { "name": "turn.token without seq", "message": { "type": "turn.token", "turnId": "t_1", "text": "hi" } },
+  { "name": "extra property", "message": { "type": "ping", "requestId": "r1", "debug": true } },
+  { "name": "bad wake MAC", "message": { "type": "welcome", "protocol": 0, "pc": { "name": "PC", "appVersion": "0.4.1", "wakeMacs": ["a8-a1-59-12-34-56"] }, "settings": {}, "model": { "type": "model.status", "state": "none" } } }
+]

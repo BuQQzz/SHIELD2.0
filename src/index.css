@@ -2,6 +2,12 @@
 @import "./styles/fonts.css";
 @import "./styles/scrollbar.css";
 
+/* Folders with no desktop UI: scanning them made any save there (docs, the
+   Android app, the phone protocol) full-reload the running app. */
+@source not "../android";
+@source not "../protocol";
+@source not "../docs";
+
 @plugin "tailwindcss-animate";
 
 @custom-variant dark (&:is(.dark *));
