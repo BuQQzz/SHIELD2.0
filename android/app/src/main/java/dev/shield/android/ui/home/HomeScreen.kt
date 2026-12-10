@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -167,10 +170,27 @@ fun HomeScreen(vm: ShieldViewModel) {
                         }
                     } else {
                         val list = rememberLazyListState()
-                        val last = chat.messages.lastOrNull()
-                        // Follow the reply as it's written
-                        LaunchedEffect(chat.messages.size, last?.text?.length, last?.tools?.size) {
-                            if (chat.messages.isNotEmpty()) list.animateScrollToItem(chat.messages.size)
+                        // Follow the reply as it's written: pinned to the bottom while
+                        // the text grows, until a drag up to read; back at the bottom,
+                        // it follows again.
+                        var follow by remember { mutableStateOf(true) }
+                        LaunchedEffect(list) {
+                            list.interactionSource.interactions.collect {
+                                if (it is DragInteraction.Start) follow = false
+                            }
+                        }
+                        LaunchedEffect(list) {
+                            // Keyed on both, so the end of a scroll re-checks too
+                            snapshotFlow { list.canScrollForward to list.isScrollInProgress }.collect { (more, scrolling) ->
+                                if (!more) follow = true
+                                else if (follow && !scrolling) list.scrollBy(10_000f)
+                            }
+                        }
+                        LaunchedEffect(chat.messages.size) {
+                            if (chat.messages.isNotEmpty()) {
+                                follow = true
+                                list.animateScrollToItem(chat.messages.size + 1)
+                            }
                         }
                         LazyColumn(
                             Modifier.weight(1f).fillMaxWidth(),

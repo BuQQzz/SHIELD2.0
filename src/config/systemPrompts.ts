@@ -198,6 +198,20 @@ When asked for structured data (JSON, lists, tables):
 - Ensure valid syntax
 - Include all required fields`;
 
+/**
+ * Charts: the desktop (ChartBlock) and the phone draw a ```chart block.
+ * Kept short: it rides on every request. Format in src/lib/chartSpec.ts.
+ */
+export const CHART_PROMPT = `
+## Charts
+When numbers are clearer as a chart, or the user asks for a graph, write a code block with the language \`chart\` holding one JSON object. The app draws it:
+\`\`\`chart
+{"type":"line","title":"Papers per year","unit":"millions","labels":["1980","2000","2020"],"series":[{"name":"Papers","values":[0.9,1.5,3.3]}]}
+\`\`\`
+- type: "line" for change over time, "bar" to compare, "pie" for parts of a whole (one series)
+- values are plain numbers, one per label
+- Only chart real numbers from tool results or facts you know; say where they come from. Never draw ASCII charts.`;
+
 // =============================================================================
 // MCP TOOL PROMPTS - File system and tool calling
 // =============================================================================
@@ -569,6 +583,13 @@ export function buildSystemPrompt(config: SystemPromptConfig): BuiltPrompt {
   if (generalAdvice && config.capabilities.includes("structuredOutput")) {
     parts.push(STRUCTURED_OUTPUT_PROMPT);
     includedModules.push("structured-output");
+  }
+
+  // Every model but the minimal-prompt ones: a chart is a format the app
+  // offers, not something a model does unasked
+  if (config.modelFamily !== "phi" || config.customPrompt?.trim()) {
+    parts.push(CHART_PROMPT);
+    includedModules.push("charts");
   }
 
   // Add MCP tool prompt if enabled.

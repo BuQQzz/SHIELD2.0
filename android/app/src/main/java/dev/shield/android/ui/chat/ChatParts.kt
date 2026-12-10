@@ -7,6 +7,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -87,18 +89,21 @@ private fun UserBubble(text: String) {
 @Composable
 private fun Reply(m: UiMessage) {
     val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
+    val shown = rememberRevealedLength(m.id, m.text, m.live)
+    val writing = shown < m.text.length
+    // No bounce: a spring that overshoots on every new line reads as jitter
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))) {
         if (m.tools.isNotEmpty()) ToolSteps(m)
         when {
             m.text.isNotBlank() -> SelectionContainer {
-                Text(m.text, style = MaterialTheme.typography.bodyLarge, color = scheme.onBackground)
+                ReplyMarkdown(m.id, m.text, shown, complete = !m.live)
             }
             m.live && m.tools.none { it.state == ToolState.Running } -> Thinking()
         }
         m.failed?.let {
             Text(it, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.error)
         }
-        if (!m.live) {
+        if (!m.live && !writing) {
             m.stats?.let { s ->
                 Text(
                     buildString {

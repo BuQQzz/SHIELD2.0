@@ -74,6 +74,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.datastore.preferences)
     implementation(libs.code.scanner)
+    implementation(libs.markdown.m3)
+    implementation(libs.markdown.code)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
