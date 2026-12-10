@@ -1,5 +1,7 @@
 package dev.shield.android
 
+import androidx.compose.animation.AnimatedContent
+import dev.shield.android.ui.theme.glassTurn
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -26,10 +28,10 @@ class MainActivity : ComponentActivity() {
                 val pairing by vm.pairing.collectAsState()
                 val conn by vm.conn.collectAsState()
                 val refused = conn as? ConnState.Refused
-                if (pairing == null || refused != null) {
-                    PairScreen(onLink = vm::pair, refused = refused?.message)
-                } else {
-                    HomeScreen(vm)
+                // Pairing gives way to home (and back) as a page turn
+                val paired = pairing != null && refused == null
+                AnimatedContent(paired, transitionSpec = { glassTurn() }, label = "screen") { home ->
+                    if (home) HomeScreen(vm) else PairScreen(onLink = vm::pair, refused = refused?.message)
                 }
             }
         }

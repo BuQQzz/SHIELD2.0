@@ -1,5 +1,10 @@
 package dev.shield.android.ui.chat
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import dev.shield.android.ui.theme.Glass
+import dev.shield.android.ui.theme.glassPartIn
+import dev.shield.android.ui.theme.glassPartOut
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
@@ -143,14 +148,16 @@ private fun ToolSteps(m: UiMessage) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // One chevron that turns over on the press spring
+            val turn by animateFloatAsState(if (open) 180f else 0f, Glass.press(), label = "chevron")
             Icon(
-                if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                Icons.Rounded.KeyboardArrowDown,
                 contentDescription = if (open) "Hide steps" else "Show steps",
-                Modifier.size(18.dp),
+                Modifier.size(18.dp).graphicsLayer { rotationZ = turn },
                 tint = scheme.onSurfaceVariant,
             )
         }
-        AnimatedVisibility(open) {
+        AnimatedVisibility(open, enter = glassPartIn(), exit = glassPartOut()) {
             Column(Modifier.padding(start = 3.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 m.tools.forEach { t ->
                     Row(verticalAlignment = Alignment.CenterVertically) {

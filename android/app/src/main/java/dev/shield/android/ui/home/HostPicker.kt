@@ -1,5 +1,7 @@
 package dev.shield.android.ui.home
 
+import dev.shield.android.ui.theme.glassFold
+import dev.shield.android.ui.theme.glassUnfold
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
@@ -139,9 +141,8 @@ private fun HostCard(open: Boolean, conn: ConnState, pairing: Pairing?, onRetry:
         val corner = TransformOrigin(0.92f, 0f)
         AnimatedVisibility(
             visibleState = shown,
-            enter = scaleIn(glassSpring(15f, 0.62f), initialScale = 0.6f, transformOrigin = corner) +
-                fadeIn(tween(120)),
-            exit = scaleOut(tween(160), targetScale = 0.7f, transformOrigin = corner) + fadeOut(tween(140)),
+            enter = glassUnfold(corner),
+            exit = glassFold(corner),
         ) {
             val shape = RoundedCornerShape(28.dp)
             Surface(

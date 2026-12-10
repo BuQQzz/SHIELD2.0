@@ -91,7 +91,7 @@ fun ShieldTheme(
     androidx.compose.runtime.CompositionLocalProvider(LocalShieldColors provides extra) {
         MaterialExpressiveTheme(
             colorScheme = scheme,
-            motionScheme = MotionScheme.expressive(),
+            motionScheme = GlassMotionScheme,
             content = content,
         )
     }

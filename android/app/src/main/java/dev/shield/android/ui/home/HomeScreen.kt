@@ -1,6 +1,16 @@
 package dev.shield.android.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import dev.shield.android.ui.theme.Glass
+import dev.shield.android.ui.theme.glassPartIn
+import dev.shield.android.ui.theme.glassPartOut
+import dev.shield.android.ui.theme.glassPlacement
+import dev.shield.android.ui.theme.glassRise
+import dev.shield.android.ui.theme.glassSink
+import dev.shield.android.ui.theme.glassSpring
+import dev.shield.android.ui.theme.glassTurn
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
@@ -179,9 +189,19 @@ fun HomeScreen(vm: ShieldViewModel) {
                         onMenu = { scope.launch { drawer.open() } },
                         hosts = { HostPicker(conn, pairing, onRetry = vm::reconnect) },
                     )
-                    if (chat.messages.isEmpty() && !chat.loading) {
+                    // The greeting gives way to the conversation, and one chat to
+                    // another, as a page turn. Keyed on the first message, which
+                    // only changes when a different chat is opened.
+                    val page = if (chat.messages.isEmpty() && !chat.loading) "" else chat.messages.firstOrNull()?.id ?: "loading"
+                    AnimatedContent(
+                        page,
+                        Modifier.weight(1f).fillMaxWidth(),
+                        transitionSpec = { glassTurn() },
+                        label = "page",
+                    ) { key ->
+                    if (key.isEmpty()) {
                         Column(
-                            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
+                            Modifier.fillMaxSize().padding(horizontal = 24.dp),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -214,17 +234,26 @@ fun HomeScreen(vm: ShieldViewModel) {
                             }
                         }
                         LazyColumn(
-                            Modifier.weight(1f).fillMaxWidth(),
+                            Modifier.fillMaxSize(),
                             state = list,
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             item { Spacer(Modifier.height(4.dp)) }
-                            items(chat.messages, key = { it.id }) { m -> MessageRow(m) }
+                            items(chat.messages, key = { it.id }) { m ->
+                                // New messages fade in; the rest glide to make room
+                                Box(Modifier.animateItem(Glass.fade(), glassPlacement, Glass.fade())) { MessageRow(m) }
+                            }
                             item { Spacer(Modifier.height(8.dp)) }
                         }
                     }
-                    chat.approval?.let { ApprovalCard(it, onAllow = { vm.answer(true) }, onDeny = { vm.answer(false) }) }
-                    AnimatedVisibility(chat.notice != null) {
+                    }
+                    // Rises in like a dialog pane; the last one stays drawn while it sinks away
+                    var lastApproval by remember { mutableStateOf(chat.approval) }
+                    if (chat.approval != null) lastApproval = chat.approval
+                    AnimatedVisibility(chat.approval != null, enter = glassRise(), exit = glassSink()) {
+                        lastApproval?.let { ApprovalCard(it, onAllow = { vm.answer(true) }, onDeny = { vm.answer(false) }) }
+                    }
+                    AnimatedVisibility(chat.notice != null, enter = glassPartIn(), exit = glassPartOut()) {
                         Text(
                             chat.notice.orEmpty(),
                             Modifier.fillMaxWidth().clickable { vm.dismissNotice() }.padding(horizontal = 24.dp, vertical = 6.dp),
@@ -276,8 +305,7 @@ private fun Greeting() {
     LaunchedEffect(Unit) { shown = true }
     AnimatedVisibility(
         shown,
-        enter = fadeIn(MaterialTheme.motionScheme.slowEffectsSpec()) +
-            slideInVertically(MaterialTheme.motionScheme.slowSpatialSpec()) { it / 3 },
+        enter = glassRise(),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             ShieldMark(Modifier.size(44.dp))
@@ -320,8 +348,23 @@ private fun Suggestions(onPick: (String) -> Unit) {
         "Search the web for the latest llama.cpp release",
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        items.forEach { s ->
+        items.forEachIndexed { i, s ->
             val shape = RoundedCornerShape(20.dp)
+            // Bud in one after another, each landing a little past its size
+            val grown = remember { Animatable(0f) }
+            LaunchedEffect(Unit) {
+                delay(180L + 70L * i)
+                grown.animateTo(1f, Glass.rise())
+            }
+            Box(
+                Modifier.graphicsLayer {
+                    val g = grown.value
+                    alpha = g.coerceIn(0f, 1f)
+                    scaleX = 0.86f + 0.14f * g
+                    scaleY = 0.86f + 0.14f * g
+                    translationY = (1f - g) * 14.dp.toPx()
+                },
+            ) {
             PressScale { interaction ->
                 Surface(
                     onClick = { onPick(s) },
@@ -338,16 +381,10 @@ private fun Suggestions(onPick: (String) -> Unit) {
                     )
                 }
             }
+            }
         }
     }
 }
-
-/**
- * Springs from Liquid Glass UI (liquidglass.onemorethink.dev): `omega` is
- * speed in rad/s, `zeta` the damping ratio (under 1 bounces). Compose wants
- * stiffness, which is omega squared.
- */
-internal fun <T> glassSpring(omega: Float, zeta: Float) = spring<T>(dampingRatio = zeta, stiffness = omega * omega)
 
 /** The pill drawn inside the composer's fixed box: [side] in from each end, [top] down from its top. */
 private class PillShape(private val side: Float, private val top: Float) : Shape {
@@ -488,7 +525,7 @@ fun PressScale(grow: Float = 1.03f, content: @Composable (MutableInteractionSour
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         if (pressed) grow else 1f,
-        glassSpring(16f, 0.6f),
+        Glass.press(),
         label = "press",
     )
     Box(Modifier.scale(scale)) { content(interaction) }
