@@ -1,7 +1,24 @@
 package dev.shield.android.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -47,16 +64,16 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -354,6 +371,22 @@ private fun Suggestions(onPick: (String) -> Unit) {
     }
 }
 
+/**
+ * Springs from Liquid Glass UI (liquidglass.onemorethink.dev): `omega` is
+ * speed in rad/s, `zeta` the damping ratio (under 1 bounces). Compose wants
+ * stiffness, which is omega squared.
+ */
+private fun <T> glassSpring(omega: Float, zeta: Float) = spring<T>(dampingRatio = zeta, stiffness = omega * omega)
+
+/** The pill drawn inside the composer's fixed box: [side] in from each end, [top] down from its top. */
+private class PillShape(private val side: Float, private val top: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val h = size.height - top
+        return Outline.Rounded(RoundRect(side, top, size.width - side, size.height, CornerRadius(h / 2, h / 2)))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Composer(
     text: String,
@@ -364,52 +397,108 @@ private fun Composer(
     onStop: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(32.dp)
     val haptics = LocalHapticFeedback.current
-    Surface(
-        shape = shape,
-        color = LocalShieldColors.current.card,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp).lifted(shape, 12.dp),
+    val card = LocalShieldColors.current.card
+    val shadow = LocalShieldColors.current.shadow
+    // Like Gemini: a roomy pill at rest that tucks in as the keyboard slides
+    // up, and back out when it goes. The box never changes size: only the
+    // drawn pill and the buttons move, so nothing is laid out again per
+    // frame (resizing the box made the keyboard slide choppy). Width and
+    // height ride different springs, slightly out of phase, so the pill
+    // wobbles like a drop as it settles.
+    val keyboard = WindowInsets.isImeVisible
+    val across = remember { Animatable(if (keyboard) 1f else 0f) }
+    val down = remember { Animatable(if (keyboard) 1f else 0f) }
+    LaunchedEffect(keyboard) {
+        val to = if (keyboard) 1f else 0f
+        launch { across.animateTo(to, glassSpring(15f, 0.45f)) }
+        down.animateTo(to, glassSpring(11f, 0.4f))
+    }
+    // Rest: 14 dp in from the box's ends and 60 dp tall. Keyboard: 6 dp in, 50 dp tall.
+    val restSide = 14.dp
+    val tuck = 8.dp
+    val lift = 10.dp
+    Box(
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
     ) {
-        Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = {}, enabled = false) { Icon(Icons.Rounded.Add, contentDescription = "Add (coming later)") }
-            TextField(
-                value = text,
-                onValueChange = onText,
-                placeholder = { Text("Ask SHIELD") },
-                modifier = Modifier.weight(1f),
-                maxLines = 6,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-            )
-            val canSend = busy || (enabled && text.isNotBlank())
-            val sendScale by animateFloatAsState(
-                if (canSend) 1f else 0.85f,
-                MaterialTheme.motionScheme.fastSpatialSpec(),
-                label = "send",
-            )
-            PressScale { interaction ->
-                Surface(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                        if (busy) onStop() else onSend()
-                    },
-                    enabled = canSend,
-                    shape = CircleShape,
-                    color = if (canSend) scheme.primary else scheme.surfaceContainer,
-                    contentColor = if (canSend) scheme.onPrimary else scheme.onSurfaceVariant,
-                    interactionSource = interaction,
-                    modifier = Modifier.size(48.dp).scale(sendScale),
+        Box(
+            Modifier.matchParentSize().graphicsLayer {
+                shape = PillShape(
+                    side = (restSide - tuck * across.value).toPx(),
+                    top = (4.dp + lift * down.value).toPx(),
+                )
+                clip = true
+                shadowElevation = 12.dp.toPx()
+                ambientShadowColor = shadow
+                spotShadowColor = shadow
+            }.background(card),
+        )
+        // Buttons as small as drawn, so they can shrink below 48 dp
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+            Row(
+                Modifier
+                    .padding(top = 4.dp)
+                    .heightIn(min = 60.dp)
+                    .padding(horizontal = restSide + 8.dp, vertical = 6.dp)
+                    .graphicsLayer { translationY = (lift / 2 * down.value).toPx() },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Each button follows its end of the pill out and shrinks a little
+                val edge = Modifier.graphicsLayer {
+                    val s = 1f - 0.14f * down.value
+                    scaleX = s
+                    scaleY = s
+                }
+                IconButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.size(44.dp).graphicsLayer { translationX = -(tuck * across.value).toPx() }.then(edge),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (busy) {
-                            Icon(Icons.Rounded.Stop, contentDescription = "Stop")
-                        } else {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Send")
+                    Icon(Icons.Rounded.Add, contentDescription = "Add (coming later)")
+                }
+                val type = MaterialTheme.typography.bodyLarge
+                BasicTextField(
+                    value = text,
+                    onValueChange = onText,
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp),
+                    textStyle = type.copy(color = scheme.onSurface),
+                    cursorBrush = SolidColor(scheme.primary),
+                    maxLines = 6,
+                    decorationBox = { field ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (text.isEmpty()) Text("Ask SHIELD", style = type, color = scheme.onSurfaceVariant)
+                            field()
+                        }
+                    },
+                )
+                val canSend = busy || (enabled && text.isNotBlank())
+                // Pops out like a droplet once there's something to send
+                val sendScale by animateFloatAsState(
+                    if (canSend) 1f else 0.82f,
+                    glassSpring(12f, 0.55f),
+                    label = "send",
+                )
+                Box(Modifier.graphicsLayer { translationX = (tuck * across.value).toPx() }.then(edge)) {
+                    PressScale(grow = 1.08f) { interaction ->
+                        Surface(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                if (busy) onStop() else onSend()
+                            },
+                            enabled = canSend,
+                            shape = CircleShape,
+                            color = if (canSend) scheme.primary else scheme.surfaceContainer,
+                            contentColor = if (canSend) scheme.onPrimary else scheme.onSurfaceVariant,
+                            interactionSource = interaction,
+                            modifier = Modifier.size(44.dp).scale(sendScale),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (busy) {
+                                    Icon(Icons.Rounded.Stop, contentDescription = "Stop")
+                                } else {
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Send")
+                                }
+                            }
                         }
                     }
                 }
@@ -418,14 +507,17 @@ private fun Composer(
     }
 }
 
-/** Springy squish on press, from the Expressive motion scheme. */
+/**
+ * Swells on press, the way Liquid Glass buttons do, instead of squishing:
+ * up on its press spring, a small overshoot, and back when let go.
+ */
 @Composable
-fun PressScale(content: @Composable (MutableInteractionSource) -> Unit) {
+fun PressScale(grow: Float = 1.03f, content: @Composable (MutableInteractionSource) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        if (pressed) 0.94f else 1f,
-        MaterialTheme.motionScheme.fastSpatialSpec(),
+        if (pressed) grow else 1f,
+        glassSpring(16f, 0.6f),
         label = "press",
     )
     Box(Modifier.scale(scale)) { content(interaction) }
