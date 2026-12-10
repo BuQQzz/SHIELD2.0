@@ -105,7 +105,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Home and chat in one screen, as in the v3 mockup: a centered greeting with
- * the connection chip and suggestions until the first message, then the
+ * suggestions until the first message, then the
  * conversation. The drawer holds the chat list.
  */
 @Composable
@@ -114,6 +114,7 @@ fun HomeScreen(vm: ShieldViewModel) {
     val chat by vm.chat.collectAsState()
     val chats by vm.chats.collectAsState()
     val model by vm.modelName.collectAsState()
+    val pairing by vm.pairing.collectAsState()
     var draft by rememberSaveable { mutableStateOf("") }
     val scheme = MaterialTheme.colorScheme
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -172,7 +173,12 @@ fun HomeScreen(vm: ShieldViewModel) {
             Box(Modifier.fillMaxSize()) {
                 BottomGlow(Modifier.align(Alignment.BottomCenter))
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-                    TopBar(title = model ?: "SHIELD", onMenu = { scope.launch { drawer.open() } })
+                    TopBar(
+                        title = model ?: "SHIELD",
+                        conn = conn,
+                        onMenu = { scope.launch { drawer.open() } },
+                        hosts = { HostPicker(conn, pairing, onRetry = vm::reconnect) },
+                    )
                     if (chat.messages.isEmpty() && !chat.loading) {
                         Column(
                             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
@@ -180,9 +186,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Greeting()
-                            Spacer(Modifier.height(20.dp))
-                            ConnectionChip(conn, onClick = vm::reconnect)
-                            Spacer(Modifier.height(28.dp))
+                            Spacer(Modifier.height(32.dp))
                             Suggestions(onPick = { draft = it })
                         }
                     } else {
@@ -218,11 +222,6 @@ fun HomeScreen(vm: ShieldViewModel) {
                             items(chat.messages, key = { it.id }) { m -> MessageRow(m) }
                             item { Spacer(Modifier.height(8.dp)) }
                         }
-                        if (conn !is ConnState.Connected) {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                ConnectionChip(conn, onClick = vm::reconnect)
-                            }
-                        }
                     }
                     chat.approval?.let { ApprovalCard(it, onAllow = { vm.answer(true) }, onDeny = { vm.answer(false) }) }
                     AnimatedVisibility(chat.notice != null) {
@@ -251,7 +250,7 @@ fun HomeScreen(vm: ShieldViewModel) {
 }
 
 @Composable
-private fun TopBar(title: String, onMenu: () -> Unit) {
+private fun TopBar(title: String, conn: ConnState, onMenu: () -> Unit, hosts: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -267,7 +266,7 @@ private fun TopBar(title: String, onMenu: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.weight(1f))
-        Spacer(Modifier.width(48.dp))
+        hosts()
     }
 }
 
@@ -314,34 +313,6 @@ fun ShieldMark(modifier: Modifier = Modifier, color: Color = MaterialTheme.color
 }
 
 @Composable
-private fun ConnectionChip(conn: ConnState, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(50)
-    val (dot, label) = when (conn) {
-        is ConnState.Connected -> Color(0xFF2E9E5B) to "Connected · ${conn.welcome.pc.name}"
-        is ConnState.Connecting -> scheme.tertiary to "Connecting…"
-        is ConnState.Offline -> scheme.outline to "${conn.reason} · tap to retry"
-        is ConnState.Refused -> scheme.error to conn.message
-        ConnState.Unpaired -> scheme.outline to "Not paired"
-    }
-    PressScale { interaction ->
-        Surface(
-            onClick = onClick,
-            shape = shape,
-            color = LocalShieldColors.current.card,
-            interactionSource = interaction,
-            modifier = Modifier.padding(vertical = 4.dp).lifted(shape, 6.dp),
-        ) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(dot, CircleShape))
-                Spacer(Modifier.width(10.dp))
-                Text(label, style = MaterialTheme.typography.labelLarge, color = scheme.onSurface, maxLines = 2)
-            }
-        }
-    }
-}
-
-@Composable
 private fun Suggestions(onPick: (String) -> Unit) {
     val items = listOf(
         "What's taking the most space on my D drive?",
@@ -376,7 +347,7 @@ private fun Suggestions(onPick: (String) -> Unit) {
  * speed in rad/s, `zeta` the damping ratio (under 1 bounces). Compose wants
  * stiffness, which is omega squared.
  */
-private fun <T> glassSpring(omega: Float, zeta: Float) = spring<T>(dampingRatio = zeta, stiffness = omega * omega)
+internal fun <T> glassSpring(omega: Float, zeta: Float) = spring<T>(dampingRatio = zeta, stiffness = omega * omega)
 
 /** The pill drawn inside the composer's fixed box: [side] in from each end, [top] down from its top. */
 private class PillShape(private val side: Float, private val top: Float) : Shape {
