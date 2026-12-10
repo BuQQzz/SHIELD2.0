@@ -51,6 +51,10 @@ data class ChatState(
     val loading: Boolean = false,
     /** A request that failed before any turn began; shown once */
     val notice: String? = null,
+    /** Frames of the running turn were missed (the connection dropped): reread the chat when it ends */
+    val stale: Boolean = false,
+    /** Which chat view this is: new for a new or opened chat, kept by everything else */
+    val page: Long = nextPage(),
 ) {
     val busy: Boolean get() = pendingSend != null || turnId != null
 
@@ -62,6 +66,23 @@ data class ChatState(
     )
 
     fun loadingChat(): ChatState = copy(loading = true)
+
+    /**
+     * Back online after a drop. [activeTurn] is the turn the PC is still
+     * running, if any. A turn of ours that ended meanwhile is closed here
+     * (the chat is reread for its final text); one still running is marked
+     * so the chat is reread once it ends, since some of its text was missed.
+     */
+    fun reconnected(activeTurn: String?): ChatState = when {
+        turnId == null -> this
+        activeTurn == turnId -> copy(stale = true)
+        else -> copy(
+            turnId = null,
+            approval = null,
+            stale = false,
+            messages = messages.map { if (it.live) it.copy(live = false) else it },
+        )
+    }
 
     fun apply(frame: Frame): ChatState = when (frame) {
         is Chat -> if (frame.chat.id == chatId || chatId == null) copy(
@@ -123,6 +144,9 @@ data class ChatState(
 
     companion object {
         const val PLACEHOLDER = "pending-reply"
+
+        private val pages = java.util.concurrent.atomic.AtomicLong()
+        private fun nextPage() = pages.incrementAndGet()
 
         /** Errors the user can do something about, in words */
         fun isRetryable(code: ErrorCode) = code == ErrorCode.Busy || code == ErrorCode.DesktopWindowClosed

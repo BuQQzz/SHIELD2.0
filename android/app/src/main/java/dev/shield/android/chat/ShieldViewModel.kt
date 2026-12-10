@@ -1,6 +1,8 @@
 package dev.shield.android.chat
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
@@ -23,6 +25,7 @@ import dev.shield.android.protocol.ModelLoad
 import dev.shield.android.protocol.ModelLoadState
 import dev.shield.android.protocol.ModelStatus
 import dev.shield.android.protocol.Models
+import dev.shield.android.protocol.TurnEnded
 import dev.shield.android.protocol.TurnStop
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,10 +56,19 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     val pairing: StateFlow<Pairing?> = pairings.pairing.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private var chatsRequest: String? = null
+
+    /** The phone got a network back (Wi-Fi rejoined, mobile data on): retry now, not at the next timer */
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+    private val onNetwork = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            viewModelScope.launch { connection.reconnect() }
+        }
+    }
     private var modelsRequest: String? = null
     private var loadRequest: String? = null
 
     init {
+        connectivity.registerDefaultNetworkCallback(onNetwork)
         viewModelScope.launch {
             pairings.pairing.first()?.let { connection.connect(it) }
         }
@@ -72,7 +84,15 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
                         loadRequest -> loadFailed(frame.message)
                         else -> _chat.update { it.apply(frame) }
                     }
-                    else -> _chat.update { it.apply(frame) }
+                    else -> {
+                        val wasStale = _chat.value.stale
+                        _chat.update { it.apply(frame) }
+                        // A turn that lost frames ended: the saved chat has its whole text
+                        if (frame is TurnEnded && wasStale && !_chat.value.busy) {
+                            _chat.update { it.copy(stale = false) }
+                            _chat.value.chatId?.let { refreshChat(it) }
+                        }
+                    }
                 }
             }
         }
@@ -82,8 +102,10 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
                     val m = s.welcome.model
                     _model.update { it.copy(state = m.state, current = m.model, error = m.error) }
                     refreshChats()
-                    // Catch up on a chat that was open when the connection dropped
-                    _chat.value.chatId?.let { if (!_chat.value.busy) openChat(it) }
+                    // Catch up on a chat that was open when the connection dropped,
+                    // including a reply that finished while the phone was away
+                    _chat.update { it.reconnected(s.welcome.activeTurn?.turnId) }
+                    _chat.value.chatId?.let { if (!_chat.value.busy) refreshChat(it) }
                 }
             }
         }
@@ -107,6 +129,10 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun reconnect() = connection.reconnect()
+
+    override fun onCleared() {
+        connectivity.unregisterNetworkCallback(onNetwork)
+    }
 
     fun send(text: String) {
         val t = text.trim()
@@ -138,6 +164,11 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     fun openChat(chatId: String) {
         if (_chat.value.busy && _chat.value.chatId != chatId) return
         _chat.value = ChatState(chatId = chatId).loadingChat()
+        connection.send(ChatGet(id(), chatId))
+    }
+
+    /** Rereads the open chat, keeping what's on screen until the answer comes */
+    private fun refreshChat(chatId: String) {
         connection.send(ChatGet(id(), chatId))
     }
 

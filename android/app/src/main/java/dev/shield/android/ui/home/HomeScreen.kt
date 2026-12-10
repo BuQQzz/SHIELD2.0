@@ -106,6 +106,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.shield.android.chat.ShieldViewModel
+import dev.shield.android.ui.brand.ShieldMark
 import dev.shield.android.data.ConnState
 import dev.shield.android.ui.chat.ApprovalCard
 import dev.shield.android.ui.chat.MessageRow
@@ -198,9 +199,9 @@ fun HomeScreen(vm: ShieldViewModel) {
                         hosts = { HostPicker(conn, pairing, onRetry = vm::reconnect) },
                     )
                     // The greeting gives way to the conversation, and one chat to
-                    // another, as a page turn. Keyed on the first message, which
-                    // only changes when a different chat is opened.
-                    val page = if (chat.messages.isEmpty() && !chat.loading) "" else chat.messages.firstOrNull()?.id ?: "loading"
+                    // another, as a page turn. Keyed on the chat view, which only
+                    // changes when a chat is started or opened (not when it's reread).
+                    val page = if (chat.messages.isEmpty() && !chat.loading) "" else chat.page.toString()
                     AnimatedContent(
                         page,
                         Modifier.weight(1f).fillMaxWidth(),
@@ -318,26 +319,6 @@ private fun Greeting() {
     }
 }
 
-@Composable
-fun ShieldMark(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val p = Path().apply {
-            moveTo(w * 0.5f, 0f)
-            lineTo(w * 0.93f, h * 0.15f)
-            quadraticTo(w * 0.98f, h * 0.17f, w * 0.98f, h * 0.22f)
-            lineTo(w * 0.98f, h * 0.46f)
-            cubicTo(w * 0.98f, h * 0.72f, w * 0.78f, h * 0.9f, w * 0.52f, h * 0.995f)
-            quadraticTo(w * 0.5f, h * 1.0f, w * 0.48f, h * 0.995f)
-            cubicTo(w * 0.22f, h * 0.9f, w * 0.02f, h * 0.72f, w * 0.02f, h * 0.46f)
-            lineTo(w * 0.02f, h * 0.22f)
-            quadraticTo(w * 0.02f, h * 0.17f, w * 0.07f, h * 0.15f)
-            close()
-        }
-        drawPath(p, color)
-    }
-}
 
 @Composable
 private fun Suggestions(onPick: (String) -> Unit) {

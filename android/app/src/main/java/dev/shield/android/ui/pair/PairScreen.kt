@@ -35,7 +35,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import dev.shield.android.ui.home.BottomGlow
-import dev.shield.android.ui.home.ShieldMark
+import dev.shield.android.ui.brand.ShieldMark
 
 /**
  * First run: scan the QR code from SHIELD on the PC (Settings, Phone). The

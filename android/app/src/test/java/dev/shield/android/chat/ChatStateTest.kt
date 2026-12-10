@@ -82,4 +82,21 @@ class ChatStateTest {
         assertNull(Pairing.parse("https://example.com/?host=x"))
         assertNull(Pairing.parse("shield://pair?host=x&port=8765&token=short"))
     }
+
+    @Test
+    fun aTurnThatEndedWhileAwayIsClosedOnReconnect() {
+        val s = started().apply(TurnToken("t1", 0, "Let")).reconnected(activeTurn = null)
+        assertFalse(s.busy)
+        assertFalse(s.messages.any { it.live })
+        assertFalse(s.stale)
+    }
+
+    @Test
+    fun aTurnStillRunningOnReconnectIsMarkedStale() {
+        val before = started().apply(TurnToken("t1", 0, "Let"))
+        val s = before.reconnected(activeTurn = "t1")
+        assertTrue(s.busy)
+        assertTrue(s.stale)
+        assertEquals(before.page, s.page) // same view: no page turn
+    }
 }

@@ -1,5 +1,9 @@
 package dev.shield.android
 
+import dev.shield.android.ui.intro.Intro
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.AnimatedContent
 import dev.shield.android.ui.theme.glassTurn
 import android.content.Intent
@@ -16,6 +20,8 @@ import dev.shield.android.ui.home.HomeScreen
 import dev.shield.android.ui.pair.PairScreen
 import dev.shield.android.ui.theme.ShieldTheme
 
+private enum class Screen { Intro, Pair, Home }
+
 class MainActivity : ComponentActivity() {
     private val vm: ShieldViewModel by viewModels()
 
@@ -28,10 +34,21 @@ class MainActivity : ComponentActivity() {
                 val pairing by vm.pairing.collectAsState()
                 val conn by vm.conn.collectAsState()
                 val refused = conn as? ConnState.Refused
-                // Pairing gives way to home (and back) as a page turn
+                // The intro plays once per launch; then pairing or home, each
+                // giving way to the next as a page turn
+                var intro by rememberSaveable { mutableStateOf(true) }
                 val paired = pairing != null && refused == null
-                AnimatedContent(paired, transitionSpec = { glassTurn() }, label = "screen") { home ->
-                    if (home) HomeScreen(vm) else PairScreen(onLink = vm::pair, refused = refused?.message)
+                val screen = when {
+                    intro -> Screen.Intro
+                    paired -> Screen.Home
+                    else -> Screen.Pair
+                }
+                AnimatedContent(screen, transitionSpec = { glassTurn() }, label = "screen") { s ->
+                    when (s) {
+                        Screen.Intro -> Intro(onDone = { intro = false })
+                        Screen.Home -> HomeScreen(vm)
+                        Screen.Pair -> PairScreen(onLink = vm::pair, refused = refused?.message)
+                    }
                 }
             }
         }
