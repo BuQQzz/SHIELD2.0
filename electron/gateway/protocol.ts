@@ -139,7 +139,14 @@ export interface TurnStarted {
   userMessageId: string;
   assistantMessageId: string;
 }
-export interface TurnToken { type: "turn.token"; turnId: string; seq: number; text: string }
+export interface TurnToken {
+  type: "turn.token";
+  turnId: string;
+  seq: number;
+  text: string;
+  /** True: text replaces the reply so far. Absent: append. */
+  reset?: boolean;
+}
 export interface TurnTool { type: "turn.tool"; turnId: string; tool: ToolSummary }
 export interface TurnApproval {
   type: "turn.approval";

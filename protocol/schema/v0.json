@@ -332,7 +332,7 @@
       }
     },
     "turnToken": {
-      "description": "PC -> phone. Reply text to append. The PC batches tokens (about every 50 ms) rather than one frame per token.",
+      "description": "PC -> phone. Reply text to append, or to replace when reset is true. The PC batches tokens (about every 50 ms) rather than one frame per token.",
       "type": "object",
       "required": ["type", "turnId", "seq", "text"],
       "additionalProperties": false,
@@ -340,7 +340,8 @@
         "type": { "const": "turn.token" },
         "turnId": { "$ref": "#/$defs/id" },
         "seq": { "type": "integer", "minimum": 0, "description": "Increases by one per frame in a turn; a gap means a frame was lost." },
-        "text": { "type": "string" }
+        "text": { "type": "string" },
+        "reset": { "type": "boolean", "description": "True: text replaces the reply so far (the desktop rewrote it, e.g. stripped a tool call). Absent: append." }
       }
     },
     "turnTool": {

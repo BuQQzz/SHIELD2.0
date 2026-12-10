@@ -102,6 +102,8 @@ export interface Conversation {
   teamOverride?: string;
   /** What the team's agents did, for the Team panel after a restart */
   agentRuns?: AgentRunView[];
+  /** Started from the SHIELD phone app (unset: started on the desktop) */
+  origin?: "phone";
 }
 
 export interface ConversationMetadata {
@@ -116,6 +118,8 @@ export interface ConversationMetadata {
   kind?: ConversationKind;
   folder?: string;
   projectId?: string;
+  /** Started from the SHIELD phone app */
+  origin?: "phone";
 }
 
 export interface ConversationStorage {

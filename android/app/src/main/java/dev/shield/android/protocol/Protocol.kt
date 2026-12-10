@@ -244,7 +244,7 @@ data class TurnStarted(
 ) : Frame
 
 @Serializable @SerialName("turn.token")
-data class TurnToken(val turnId: String, val seq: Int, val text: String) : Frame
+data class TurnToken(val turnId: String, val seq: Int, val text: String, val reset: Boolean? = null) : Frame
 
 @Serializable @SerialName("turn.tool")
 data class TurnTool(val turnId: String, val tool: ToolSummary) : Frame

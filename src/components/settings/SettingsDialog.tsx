@@ -16,6 +16,7 @@ import { WebSearchSettings } from "./WebSearchSettings";
 import { MCPSettings } from "./MCPSettings";
 import { HelpSettings } from "./HelpSettings";
 import { MemorySettings } from "./MemorySettings";
+import { PhoneSettings } from "./PhoneSettings";
 import { useSettingsStore } from "@/store/settingsStore";
 import type { ModelOption } from "@/config/models";
 
@@ -85,6 +86,10 @@ export function SettingsDialog({
             <div className="space-y-3 pt-5">
               <h3 className="text-sm font-semibold">Memory</h3>
               <MemorySettings />
+            </div>
+            <div className="space-y-3 pt-5">
+              <h3 className="text-sm font-semibold">Phone</h3>
+              <PhoneSettings />
             </div>
             <div className="space-y-3 pt-5">
               <h3 className="text-sm font-semibold">Providers</h3>

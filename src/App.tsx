@@ -76,6 +76,8 @@ import {
   type ModelOption,
 } from "./config/models";
 import { createAppShortcuts } from "./config/shortcuts";
+import { usePhoneBridge } from "./phone/usePhoneBridge";
+import { isRemoteModelId } from "./services/remote/remoteEndpoint";
 import { shouldTurnTeamOff, teamAvailability } from "./agents/teamFit";
 import "./App.css";
 
@@ -609,6 +611,55 @@ function App() {
     ]
   );
 
+  // The SHIELD phone app's turns run here, through the same send as the
+  // composer (src/phone). Idle until a paired phone sends something.
+  const { approveFromDesktop, denyFromDesktop } = usePhoneBridge({
+    messages,
+    streamingContent,
+    isGenerating,
+    runningTool,
+    pendingRequest,
+    conversation: currentConversation
+      ? {
+          id: currentConversation.id,
+          title: currentConversation.title,
+          messageCount: currentConversation.messages.length,
+        }
+      : null,
+    isModelLoaded,
+    isModelLoading: isLoading,
+    model: currentModel
+      ? {
+          id: currentModel.id,
+          name: currentModel.name,
+          remote: isRemoteModelId(currentModel.id),
+        }
+      : null,
+    permissionMode: settings.mcp?.mode ?? "ask",
+    send: (text) => handleSendMessage(text),
+    stop: handleStopGenerating,
+    approve: () => void handleApprove(false),
+    deny: handleDeny,
+    openChat: loadConversation,
+    newChat: () => handleNewChat(),
+    markPhoneChat: () => updateConversation({ origin: "phone" }),
+    setPermissionMode: async (mode) => {
+      const { settings: current, updateSettings } = useSettingsStore.getState();
+      await updateSettings({ mcp: { ...current.mcp, mode } });
+    },
+  });
+  const approveTool = useCallback(
+    (remember: boolean) => {
+      approveFromDesktop();
+      return handleApprove(remember);
+    },
+    [approveFromDesktop, handleApprove]
+  );
+  const denyTool = useCallback(() => {
+    denyFromDesktop();
+    handleDeny();
+  }, [denyFromDesktop, handleDeny]);
+
   // The Continue button on a paused turn: the same as replying "continue"
   const handleResume = useCallback(
     () => void handleSendMessage("continue"),
@@ -816,8 +867,8 @@ function App() {
           )}
           <ToolPermissionBar
             request={pendingRequest}
-            onApprove={handleApprove}
-            onDeny={handleDeny}
+            onApprove={approveTool}
+            onDeny={denyTool}
           />
           <StuckBar isGenerating={isGenerating} />
           {!isGenerating && !pendingRequest && <MemoryCheckCard />}

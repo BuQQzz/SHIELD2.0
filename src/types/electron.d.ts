@@ -88,6 +88,8 @@ export interface Conversation {
   teamOverride?: string;
   /** What the team's agents did, for the Team panel after a restart */
   agentRuns?: AgentRunView[];
+  /** Started from the SHIELD phone app (unset: started on the desktop) */
+  origin?: "phone";
 }
 
 export interface ConversationMetadata {
@@ -102,6 +104,8 @@ export interface ConversationMetadata {
   kind?: ConversationKind;
   folder?: string;
   projectId?: string;
+  /** Started from the SHIELD phone app */
+  origin?: "phone";
 }
 
 /**
@@ -787,6 +791,53 @@ export interface ModelDownloadAPI {
   ) => Promise<{ success: boolean; error?: string }>;
 }
 
+export interface PhoneGatewayInfo {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  error?: string;
+  syncChats: boolean;
+  addresses: { address: string; interface: string; kind: "lan" | "tailscale" }[];
+  devices: {
+    id: string;
+    name: string;
+    pairedAt: string;
+    lastSeenAt?: string;
+    connected: boolean;
+  }[];
+}
+
+export interface PhonePairing {
+  uri: string;
+  /** PNG data URL of the QR code */
+  qr: string;
+  host: string;
+  expiresAt: number;
+  error?: undefined;
+}
+
+/** The SHIELD phone app's gateway (Settings > Phone) and the turn bridge */
+export interface PhoneAPI {
+  info: () => Promise<PhoneGatewayInfo>;
+  setEnabled: (enabled: boolean) => Promise<PhoneGatewayInfo>;
+  setSyncChats: (syncChats: boolean) => Promise<PhoneGatewayInfo>;
+  createPairing: (address?: string) => Promise<PhonePairing | { error: string }>;
+  revoke: (deviceId: string) => Promise<PhoneGatewayInfo>;
+  /** The bridge is listening (true) or gone (false) */
+  ready: (ready: boolean) => void;
+  /** A frame for one phone connection, or every phone without one */
+  send: (frame: import("../../electron/gateway/protocol").PcFrame, connectionId?: string) => void;
+  /** The model, permission mode and running turn, for welcome frames */
+  setState: (state: {
+    model?: import("../../electron/gateway/protocol").ModelState;
+    permissionMode?: import("../../electron/gateway/protocol").PermissionMode;
+    activeTurn?: { chatId: string; turnId: string } | null;
+  }) => void;
+  onRequest: (
+    callback: (frame: import("../../electron/gateway/protocol").PhoneFrame, connectionId: string) => void
+  ) => () => void;
+}
+
 export interface SystemAPI {
   selectDirectory: () => Promise<string | null>;
   openExternal: (url: string) => Promise<{ success: boolean; error?: string }>;
@@ -869,6 +920,7 @@ declare global {
       system: SystemAPI;
       autoUpdate: AutoUpdateAPI;
       connectors: ConnectorsAPI;
+      phone: PhoneAPI;
     };
     _mcpToolResolve?: (result: MCPToolResult) => void;
   }

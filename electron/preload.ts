@@ -34,6 +34,7 @@ import type {
   RuntimeAPI,
   ConnectorsAPI,
 } from "../src/types/electron";
+import type { PhoneAPI } from "../src/types/electron";
 import type { RuntimeProgress } from "../src/types/runtime";
 import type { RecommendedSampling } from "../src/services/modelSampling";
 import type { MemoryNote, NoteKind } from "../src/config/memoryNotes";
@@ -693,6 +694,29 @@ const connectorsAPI: ConnectorsAPI = {
   },
 };
 
+const phoneAPI: PhoneAPI = {
+  info: () => ipcRenderer.invoke("gateway:info"),
+  setEnabled: (enabled) => ipcRenderer.invoke("gateway:set-enabled", enabled),
+  setSyncChats: (syncChats) =>
+    ipcRenderer.invoke("gateway:set-sync-chats", syncChats),
+  createPairing: (address) =>
+    ipcRenderer.invoke("gateway:create-pairing", address),
+  revoke: (deviceId) => ipcRenderer.invoke("gateway:revoke", deviceId),
+  ready: (ready) => ipcRenderer.send("gateway:ready", ready),
+  send: (frame, connectionId) =>
+    ipcRenderer.send("gateway:frame", frame, connectionId),
+  setState: (state) => ipcRenderer.send("gateway:state", state),
+  onRequest: (callback) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      frame: Parameters<Parameters<PhoneAPI["onRequest"]>[0]>[0],
+      connectionId: string
+    ) => callback(frame, connectionId);
+    ipcRenderer.on("gateway:request", handler);
+    return () => ipcRenderer.removeListener("gateway:request", handler);
+  },
+};
+
 contextBridge.exposeInMainWorld("electronAPI", {
   settings: settingsAPI,
   settingsPersistence: settingsPersistenceAPI,
@@ -704,6 +728,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   system: systemAPI,
   autoUpdate: autoUpdateAPI,
   connectors: connectorsAPI,
+  phone: phoneAPI,
 });
 
 // Log that preload executed successfully

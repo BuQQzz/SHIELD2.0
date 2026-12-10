@@ -19,6 +19,7 @@ import { registerSearchHandlers } from "./ipc/searchHandlers.js";
 import { registerSettingsHandlers } from "./ipc/settingsHandlers.js";
 import { registerModelHandlers } from "./ipc/modelHandlers.js";
 import { registerSystemHandlers } from "./ipc/systemHandlers.js";
+import { registerGatewayHandlers } from "./ipc/gatewayHandlers.js";
 import {
   initAutoUpdater,
   registerAutoUpdateHandlers,
@@ -51,6 +52,7 @@ let llamaService: any = null;
 let webSearchService: any = null;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let getWebCacheService: any = null;
+let phoneGateway: { shutdown: () => Promise<void> } | null = null;
 
 /**
  * Set up all IPC handlers
@@ -75,6 +77,8 @@ async function setupIpcHandlers() {
   const modelDownloadService = registerModelHandlers();
   registerSystemHandlers();
   registerRuntimeHandlers(() => mainWindow);
+  // Off until the user turns it on in Settings > Phone
+  phoneGateway = registerGatewayHandlers(() => mainWindow);
 
   // Apply initial settings to services. The model loader gets the download
   // folder even without a custom one - its own default was a different
@@ -151,6 +155,7 @@ app.on("window-all-closed", async () => {
     }
   }
   stopRunningCommands();
+  await phoneGateway?.shutdown();
   await mcpService.shutdown();
   await getConnectorService()?.shutdown();
   if (process.platform !== "darwin") {

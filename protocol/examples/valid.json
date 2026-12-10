@@ -12,6 +12,7 @@
   { "name": "chat.send existing chat", "message": { "type": "chat.send", "requestId": "r5", "chatId": "c_42", "text": "Delete the old logs too", "clientMessageId": "p_0002" } },
   { "name": "turn.started", "message": { "type": "turn.started", "requestId": "r4", "chatId": "c_43", "turnId": "t_8", "userMessageId": "m3", "assistantMessageId": "m4" } },
   { "name": "turn.token", "message": { "type": "turn.token", "turnId": "t_8", "seq": 0, "text": "Your model folder " } },
+  { "name": "turn.token reset", "message": { "type": "turn.token", "turnId": "t_8", "seq": 1, "text": "Your model folder is the biggest.", "reset": true } },
   { "name": "turn.tool running", "message": { "type": "turn.tool", "turnId": "t_8", "tool": { "toolCallId": "tc2", "name": "measure_folder", "label": "Measuring D:\\AIMODELS", "state": "running" } } },
   { "name": "turn.tool done", "message": { "type": "turn.tool", "turnId": "t_8", "tool": { "toolCallId": "tc2", "name": "measure_folder", "label": "Measure D:\\AIMODELS", "state": "done", "summary": "Largest folder on the drive", "durationMs": 3600, "output": "D:\\AIMODELS 214 GB", "outputTruncated": false } } },
   { "name": "turn.approval", "message": { "type": "turn.approval", "turnId": "t_9", "approvalId": "a_1", "toolCallId": "tc5", "kind": "command", "title": "Run this command?", "detail": "Remove-Item D:\\tmp\\*.log", "reason": "Deletes the old log files you asked about.", "warnings": ["Matches 14 files", "Can't be undone"] } },

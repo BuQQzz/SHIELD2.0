@@ -20,6 +20,8 @@ interface Conversation {
   kind?: "chat" | "code";
   folder?: string;
   projectId?: string;
+  /** Started from the SHIELD phone app */
+  origin?: "phone";
 }
 
 interface ConversationMetadata {
@@ -34,6 +36,8 @@ interface ConversationMetadata {
   kind?: "chat" | "code";
   folder?: string;
   projectId?: string;
+  /** Started from the SHIELD phone app */
+  origin?: "phone";
 }
 
 export class ConversationStorageService {
@@ -137,6 +141,7 @@ export class ConversationStorageService {
             kind: conv.kind,
             folder: conv.folder,
             projectId: conv.projectId,
+            origin: conv.origin,
           });
         } catch (error) {
           console.error(`Failed to read conversation file ${file}:`, error);
