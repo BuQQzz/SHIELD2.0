@@ -74,6 +74,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.datastore.preferences)
     implementation(libs.code.scanner)
+    implementation(libs.zxing.core)
+    implementation(libs.graphics.shapes)
     implementation(libs.markdown.m3)
     implementation(libs.markdown.code)
 
