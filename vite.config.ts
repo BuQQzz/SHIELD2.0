@@ -33,6 +33,9 @@ export default defineConfig({
                 "@mozilla/readability",
                 "electron-updater",
                 "electron-log",
+                "ws",
+                "bufferutil",
+                "utf-8-validate",
               ],
             },
           },
@@ -50,6 +53,11 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    watch: {
+      // The Android app, the phone protocol schema and docs are not part of
+      // the desktop bundle; edits there must not reload the running app.
+      ignored: ["**/android/**", "**/protocol/**", "**/docs/**"],
+    },
   },
   build: {
     rollupOptions: {

@@ -1,0 +1,707 @@
+package dev.shield.android.ui.home
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import dev.shield.android.protocol.PermissionMode
+import dev.shield.android.ui.settings.SettingsScreen
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import dev.shield.android.ui.theme.Glass
+import dev.shield.android.ui.theme.glassPartIn
+import dev.shield.android.ui.theme.glassPartOut
+import dev.shield.android.ui.theme.glassPlacement
+import dev.shield.android.ui.theme.glassRise
+import dev.shield.android.ui.theme.glassSink
+import dev.shield.android.ui.theme.glassSpring
+import dev.shield.android.ui.theme.glassTurn
+import kotlinx.coroutines.delay
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.Dp
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.shield.android.chat.ShieldViewModel
+import dev.shield.android.ui.brand.ShieldMark
+import dev.shield.android.data.ConnState
+import dev.shield.android.ui.chat.ApprovalCard
+import dev.shield.android.ui.chat.MessageRow
+import dev.shield.android.ui.theme.LocalShieldColors
+import dev.shield.android.ui.theme.lifted
+import kotlinx.coroutines.launch
+
+/**
+ * Home and chat in one screen, as in the v3 mockup: a centered greeting with
+ * suggestions until the first message, then the
+ * conversation. The drawer holds the chat list.
+ */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+fun HomeScreen(vm: ShieldViewModel) {
+    val conn by vm.conn.collectAsState()
+    val chat by vm.chat.collectAsState()
+    val chats by vm.chats.collectAsState()
+    val model by vm.model.collectAsState()
+    val pairing by vm.pairing.collectAsState()
+    val settings by vm.settings.collectAsState()
+    val invite by vm.invite.collectAsState()
+    var draft by rememberSaveable { mutableStateOf("") }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(drawer.currentValue) {
+        if (drawer.currentValue == DrawerValue.Open) vm.refreshChats()
+    }
+    val springs = rememberKeyboardSprings()
+    val context = LocalContext.current
+    // While a reply runs, back puts SHIELD in the background instead of
+    // closing it, so the reply keeps coming (and notifies when it's done).
+    // Declared first, so the drawer and sheets still take back before it.
+    BackHandler(enabled = chat.busy) { (context as? Activity)?.moveTaskToBack(true) }
+    // Asked once, on the first send: the finished-reply notifications need it
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    Box(Modifier.fillMaxSize()) {
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            ModalDrawerSheet {
+                Text(
+                    "Chats",
+                    Modifier.padding(start = 28.dp, top = 20.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurfaceVariant,
+                )
+                LazyColumn(Modifier.weight(1f)) {
+                    items(chats, key = { it.id }) { c ->
+                        NavigationDrawerItem(
+                            label = { Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            selected = c.id == chat.chatId,
+                            onClick = {
+                                vm.openChat(c.id)
+                                scope.launch { drawer.close() }
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
+                }
+                HorizontalDivider()
+                NavigationDrawerItem(
+                    label = { Text("Settings") },
+                    icon = { Icon(Icons.Rounded.Settings, null) },
+                    selected = false,
+                    onClick = {
+                        settingsOpen = true
+                        scope.launch { drawer.close() }
+                    },
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        },
+    ) {
+        Surface(Modifier.fillMaxSize(), color = scheme.background) {
+            Box(Modifier.fillMaxSize()) {
+                BottomGlow(Modifier.align(Alignment.BottomCenter))
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                    TopBar(
+                        title = {
+                            ModelPicker(
+                                panel = model,
+                                connected = conn is ConnState.Connected,
+                                busy = chat.busy,
+                                pcName = pairing?.pcName,
+                                onOpen = vm::listModels,
+                                onLoad = vm::loadModel,
+                            )
+                        },
+                        onMenu = { scope.launch { drawer.open() } },
+                        hosts = { HostPicker(conn, pairing, onRetry = vm::reconnect) },
+                        newChat = !chat.busy,
+                        onNewChat = vm::newChat,
+                        springs = springs,
+                    )
+                    // The greeting gives way to the conversation, and one chat to
+                    // another, as a page turn. Keyed on the chat view, which only
+                    // changes when a chat is started or opened (not when it's reread).
+                    val page = if (chat.messages.isEmpty() && !chat.loading) "" else chat.page.toString()
+                    AnimatedContent(
+                        page,
+                        Modifier.weight(1f).fillMaxWidth(),
+                        transitionSpec = { glassTurn() },
+                        label = "page",
+                    ) { key ->
+                    if (key.isEmpty()) {
+                        Column(
+                            Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Greeting()
+                            Spacer(Modifier.height(32.dp))
+                            Suggestions(onPick = { draft = it })
+                        }
+                    } else {
+                        val list = rememberLazyListState()
+                        // Follow the reply as it's written: pinned to the bottom while
+                        // the text grows, until a drag up to read; back at the bottom,
+                        // it follows again.
+                        var follow by remember { mutableStateOf(true) }
+                        LaunchedEffect(list) {
+                            list.interactionSource.interactions.collect {
+                                if (it is DragInteraction.Start) follow = false
+                            }
+                        }
+                        LaunchedEffect(list) {
+                            // Keyed on both, so the end of a scroll re-checks too
+                            snapshotFlow { list.canScrollForward to list.isScrollInProgress }.collect { (more, scrolling) ->
+                                if (!more) follow = true
+                                else if (follow && !scrolling) list.scrollBy(10_000f)
+                            }
+                        }
+                        LaunchedEffect(chat.messages.size) {
+                            if (chat.messages.isNotEmpty()) {
+                                follow = true
+                                list.animateScrollToItem(chat.messages.size + 1)
+                            }
+                        }
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            state = list,
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            item { Spacer(Modifier.height(4.dp)) }
+                            items(chat.messages, key = { it.id }) { m ->
+                                // New messages fade in; the rest glide to make room
+                                Box(Modifier.animateItem(Glass.fade(), glassPlacement, Glass.fade())) { MessageRow(m) }
+                            }
+                            item { Spacer(Modifier.height(8.dp)) }
+                        }
+                    }
+                    }
+                    // Rises in like a dialog pane; the last one stays drawn while it sinks away
+                    var lastApproval by remember { mutableStateOf(chat.approval) }
+                    if (chat.approval != null) lastApproval = chat.approval
+                    AnimatedVisibility(chat.approval != null, enter = glassRise(), exit = glassSink()) {
+                        lastApproval?.let { ApprovalCard(it, onAllow = { vm.answer(true) }, onDeny = { vm.answer(false) }) }
+                    }
+                    AnimatedVisibility(chat.notice != null, enter = glassPartIn(), exit = glassPartOut()) {
+                        Text(
+                            chat.notice.orEmpty(),
+                            Modifier.fillMaxWidth().clickable { vm.dismissNotice() }.padding(horizontal = 24.dp, vertical = 6.dp),
+                            color = scheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Composer(
+                        text = draft,
+                        onText = { draft = it },
+                        busy = chat.busy,
+                        enabled = conn is ConnState.Connected,
+                        onSend = {
+                            if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            vm.send(draft)
+                            draft = ""
+                        },
+                        onStop = vm::stop,
+                        onNewChat = vm::newChat,
+                        springs = springs,
+                        mode =chat.mode ?: settings.values?.permissionMode,
+                        modeEnabled = conn is ConnState.Connected && settings.values != null,
+                        onMode = vm::setChatMode,
+                    )
+                }
+            }
+        }
+    }
+    // Settings slides over home, which stays as it was underneath (draft, open chat)
+    AnimatedVisibility(
+        settingsOpen,
+        enter = slideInHorizontally(Glass.slide()) { it } + fadeIn(Glass.fade()),
+        exit = slideOutHorizontally(tween(240)) { it } + fadeOut(tween(200)),
+    ) {
+        SettingsScreen(
+            conn = conn,
+            pairing = pairing,
+            settings = settings,
+            onSyncChats = vm::setSyncChats,
+            onDefaultMode = vm::setDefaultMode,
+            onDismissError = vm::dismissSettingsError,
+            onUnpair = vm::unpair,
+            invite = invite,
+            onInvite = vm::inviteDevice,
+            onCloseInvite = vm::closeInvite,
+            onBack = {
+                vm.closeInvite()
+                settingsOpen = false
+            },
+        )
+    }
+    }
+}
+
+@Composable
+private fun TopBar(
+    title: @Composable () -> Unit,
+    onMenu: () -> Unit,
+    hosts: @Composable () -> Unit,
+    newChat: Boolean,
+    onNewChat: () -> Unit,
+    springs: KeyboardSprings,
+) {
+    val haptics = LocalHapticFeedback.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onMenu) { Icon(Icons.Rounded.Menu, contentDescription = "Chats") }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { title() }
+        // While typing, new chat moves up here from beside the message box:
+        // it opens a gap and pops in a little past its size, and shrinks away
+        // when the keyboard goes. Always composed and only drawn differently,
+        // so the first keyboard rise does no new work mid-animation.
+        Box(
+            Modifier
+                .layout { m, c ->
+                    val p = m.measure(c.copy(minWidth = 0))
+                    val w = (p.width * springs.across.value.coerceIn(0f, 1f)).roundToInt()
+                    layout(w, p.height) { p.place(0, 0) }
+                }
+                .graphicsLayer {
+                    val k = springs.pop.value
+                    scaleX = 0.3f + 0.7f * k
+                    scaleY = 0.3f + 0.7f * k
+                    alpha = ((springs.across.value - 0.2f) / 0.6f).coerceIn(0f, 1f)
+                },
+        ) {
+            IconButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onNewChat()
+                },
+                enabled = newChat && springs.keyboard,
+            ) { Icon(Icons.Rounded.Edit, contentDescription = "New chat") }
+        }
+        hosts()
+    }
+}
+
+@Composable
+private fun Greeting() {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    AnimatedVisibility(
+        shown,
+        enter = glassRise(),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            ShieldMark(Modifier.size(44.dp))
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "What should SHIELD do?",
+                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun Suggestions(onPick: (String) -> Unit) {
+    val items = listOf(
+        "What's taking the most space on my D drive?",
+        "Summarize what changed in my SHIELD repo today",
+        "Search the web for the latest llama.cpp release",
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        items.forEachIndexed { i, s ->
+            val shape = RoundedCornerShape(20.dp)
+            // Bud in one after another, each landing a little past its size
+            val grown = remember { Animatable(0f) }
+            LaunchedEffect(Unit) {
+                delay(180L + 70L * i)
+                grown.animateTo(1f, Glass.rise())
+            }
+            Box(
+                Modifier.graphicsLayer {
+                    val g = grown.value
+                    alpha = g.coerceIn(0f, 1f)
+                    scaleX = 0.86f + 0.14f * g
+                    scaleY = 0.86f + 0.14f * g
+                    translationY = (1f - g) * 14.dp.toPx()
+                },
+            ) {
+            PressScale { interaction ->
+                Surface(
+                    onClick = { onPick(s) },
+                    shape = shape,
+                    color = LocalShieldColors.current.card,
+                    interactionSource = interaction,
+                    modifier = Modifier.fillMaxWidth().lifted(shape, 6.dp),
+                ) {
+                    Text(
+                        s,
+                        Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            }
+        }
+    }
+}
+
+/**
+ * The keyboard's two springs, shared by the message box and the top bar's new
+ * chat button so they move as one. Like Gemini: width and height ride
+ * different springs, slightly out of phase, so the pill wobbles like a drop
+ * as it settles; [pop] overshoots for the top button.
+ */
+class KeyboardSprings(
+    val keyboard: Boolean,
+    val across: Animatable<Float, *>,
+    val down: Animatable<Float, *>,
+    val pop: Animatable<Float, *>,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun rememberKeyboardSprings(): KeyboardSprings {
+    val keyboard = WindowInsets.isImeVisible
+    val across = remember { Animatable(if (keyboard) 1f else 0f) }
+    val down = remember { Animatable(if (keyboard) 1f else 0f) }
+    val pop = remember { Animatable(if (keyboard) 1f else 0f) }
+    LaunchedEffect(keyboard) {
+        val to = if (keyboard) 1f else 0f
+        launch { across.animateTo(to, glassSpring(15f, 0.45f)) }
+        launch { pop.animateTo(to, if (keyboard) spring(0.5f, 380f) else tween(180)) }
+        down.animateTo(to, glassSpring(11f, 0.4f))
+    }
+    return KeyboardSprings(keyboard, across, down, pop)
+}
+
+/** The pill drawn inside the composer's fixed box: [start] and [end] in from its ends, [top] down from its top. */
+private class PillShape(private val start: Float, private val end: Float, private val top: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val h = size.height - top
+        return Outline.Rounded(RoundRect(start, top, size.width - end, size.height, CornerRadius(h / 2, h / 2)))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Composer(
+    text: String,
+    onText: (String) -> Unit,
+    busy: Boolean,
+    enabled: Boolean,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+    onNewChat: () -> Unit,
+    springs: KeyboardSprings,
+    mode: PermissionMode?,
+    modeEnabled: Boolean,
+    onMode: (PermissionMode) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val card = LocalShieldColors.current.card
+    val shadow = LocalShieldColors.current.shadow
+    // Like Gemini: a roomy pill at rest that tucks in as the keyboard slides
+    // up, and back out when it goes. The box never changes size: only the
+    // drawn pill and the buttons move, so nothing is laid out again per
+    // frame (resizing the box made the keyboard slide choppy). Width and
+    // height ride different springs, slightly out of phase, so the pill
+    // wobbles like a drop as it settles.
+    val keyboard = springs.keyboard
+    val across = springs.across
+    val down = springs.down
+    // Rest: 60 dp tall, 14 dp in from the right, the new chat button on its
+    // left. Keyboard: 50 dp tall, 6 dp in from both ends: the button shrinks
+    // and fades where it is (it moves up to the top bar), and the pill's left
+    // end slides over its place. The box stays full width throughout; only
+    // the drawn pill and a placement offset change.
+    val restSide = 14.dp
+    val tuck = 8.dp
+    val restStart = 82.dp
+    val typingStart = 6.dp
+    val lift = 10.dp
+    val startAt = { restStart + (typingStart - restStart) * across.value }
+    // Both ends shrink a little with the keyboard
+    val edge = Modifier.graphicsLayer {
+        val s = 1f - 0.14f * down.value
+        scaleX = s
+        scaleY = s
+    }
+    Box(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp)) {
+    // Bottom-aligned, so it stays put as the text grows
+    Box(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 2.dp)) {
+    PressScale(grow = 1.08f) { interaction ->
+        Surface(
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onNewChat()
+            },
+            enabled = !busy && !keyboard,
+            shape = CircleShape,
+            color = card,
+            contentColor = if (busy) scheme.onSurfaceVariant else scheme.onSurface,
+            interactionSource = interaction,
+            modifier = Modifier
+                .size(56.dp)
+                .graphicsLayer {
+                    // Gone a little ahead of the pill, so the pill never runs over it
+                    val gone = (across.value * 1.4f).coerceIn(0f, 1f)
+                    val s = 1f - 0.65f * gone
+                    scaleX = s
+                    scaleY = s
+                    alpha = 1f - gone
+                    translationY = (5.dp * down.value).toPx()
+                    shadowElevation = 12.dp.toPx() * (1f - gone)
+                    shape = CircleShape
+                    ambientShadowColor = shadow
+                    spotShadowColor = shadow
+                },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Edit, contentDescription = "New chat")
+            }
+        }
+    }
+    }
+    Box(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.matchParentSize().graphicsLayer {
+                shape = PillShape(
+                    start = startAt().toPx(),
+                    end = (restSide - tuck * across.value).toPx(),
+                    top = (4.dp + lift * down.value).toPx(),
+                )
+                clip = true
+                shadowElevation = 12.dp.toPx()
+                ambientShadowColor = shadow
+                spotShadowColor = shadow
+            }.background(card),
+        )
+        // Buttons as small as drawn, so they can shrink below 48 dp
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+            Row(
+                Modifier
+                    // Starts where the pill does; read while placing, so the
+                    // slide re-measures this row only, never recomposes
+                    .layout { m, c ->
+                        val x = (startAt() + 6.dp).roundToPx()
+                        val p = m.measure(c.copy(minWidth = 0, maxWidth = (c.maxWidth - x).coerceAtLeast(0)))
+                        layout(c.maxWidth, p.height) { p.place(x, 0) }
+                    }
+                    .padding(top = 4.dp)
+                    .heightIn(min = 60.dp)
+                    .padding(end = restSide + 8.dp, top = 6.dp, bottom = 6.dp)
+                    .graphicsLayer { translationY = (lift / 2 * down.value).toPx() },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Each button follows its end of the pill and shrinks a little
+                IconButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.size(44.dp).then(edge),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Add (coming later)")
+                }
+                ApprovalButton(
+                    mode = mode,
+                    enabled = modeEnabled,
+                    onMode = onMode,
+                    modifier = edge,
+                )
+                val type = MaterialTheme.typography.bodyLarge
+                BasicTextField(
+                    value = text,
+                    onValueChange = onText,
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp),
+                    textStyle = type.copy(color = scheme.onSurface),
+                    cursorBrush = SolidColor(scheme.primary),
+                    maxLines = 6,
+                    decorationBox = { field ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (text.isEmpty()) Text("Ask SHIELD", style = type, color = scheme.onSurfaceVariant)
+                            field()
+                        }
+                    },
+                )
+                val canSend = busy || (enabled && text.isNotBlank())
+                // Pops out like a droplet once there's something to send
+                val sendScale by animateFloatAsState(
+                    if (canSend) 1f else 0.82f,
+                    glassSpring(12f, 0.55f),
+                    label = "send",
+                )
+                Box(Modifier.graphicsLayer { translationX = (tuck * across.value).toPx() }.then(edge)) {
+                    PressScale(grow = 1.08f) { interaction ->
+                        Surface(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                if (busy) onStop() else onSend()
+                            },
+                            enabled = canSend,
+                            shape = CircleShape,
+                            color = if (canSend) scheme.primary else scheme.surfaceContainer,
+                            contentColor = if (canSend) scheme.onPrimary else scheme.onSurfaceVariant,
+                            interactionSource = interaction,
+                            modifier = Modifier.size(44.dp).scale(sendScale),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (busy) {
+                                    Icon(Icons.Rounded.Stop, contentDescription = "Stop")
+                                } else {
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Send")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+/**
+ * Swells on press, the way Liquid Glass buttons do, instead of squishing:
+ * up on its press spring, a small overshoot, and back when let go.
+ */
+@Composable
+fun PressScale(grow: Float = 1.03f, content: @Composable (MutableInteractionSource) -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) grow else 1f,
+        Glass.press(),
+        label = "press",
+    )
+    Box(Modifier.scale(scale)) { content(interaction) }
+}
+
+/** The wallpaper-colored glow; breathes slowly. Calm at rest. */
+@Composable
+fun BottomGlow(modifier: Modifier = Modifier) {
+    val glow = LocalShieldColors.current.glow
+    val breath by rememberInfiniteTransition(label = "glow").animateFloat(
+        0.85f, 1f,
+        infiniteRepeatable(tween(4200), RepeatMode.Reverse),
+        label = "breath",
+    )
+    Canvas(modifier.fillMaxWidth().height(320.dp)) {
+        drawRect(
+            Brush.radialGradient(
+                listOf(glow.copy(alpha = glow.alpha * breath), Color.Transparent),
+                center = Offset(size.width / 2, size.height * 1.15f),
+                radius = size.width * 0.95f,
+            ),
+        )
+    }
+}

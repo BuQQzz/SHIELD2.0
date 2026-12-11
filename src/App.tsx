@@ -76,7 +76,10 @@ import {
   type ModelOption,
 } from "./config/models";
 import { createAppShortcuts } from "./config/shortcuts";
+import { parseModelSize, usePhoneBridge } from "./phone/usePhoneBridge";
+import { isRemoteModelId } from "./services/remote/remoteEndpoint";
 import { shouldTurnTeamOff, teamAvailability } from "./agents/teamFit";
+import type { PermissionMode } from "./types/settings";
 import "./App.css";
 
 function App() {
@@ -86,6 +89,8 @@ function App() {
   const [currentModelId, setCurrentModelId] =
     useState<string>(DEFAULT_MODEL_ID);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** A section to scroll to when Settings opens */
+  const [settingsFocus, setSettingsFocus] = useState<"phone" | undefined>();
   const streamingContentRef = useRef("");
   const inputRef = useRef<ChatInputRef>(null);
 
@@ -189,8 +194,16 @@ function App() {
       "Team turned off: this model is not suited to leading a team. You can turn it on anyway from the Team button."
     );
   }, [teamMustGoOff, updateConversation]);
+  // Each conversation has its own mode; older ones use the default
+  const chatMode: PermissionMode =
+    currentConversation?.permissionMode ?? settings.mcp?.mode ?? "ask";
+  // A reply keeps the mode it started with: picking another mid-turn
+  // applies from the next message
+  const [turnMode, setTurnMode] = useState<PermissionMode | null>(null);
+  if (isGenerating && turnMode === null) setTurnMode(chatMode);
+  else if (!isGenerating && turnMode !== null) setTurnMode(null);
   const policyInput = {
-    mode: settings.mcp?.mode ?? "ask",
+    mode: turnMode ?? chatMode,
     allowedTools: settings.mcp?.allowedTools ?? [],
     serverTools: mcpServerTools,
     webSearchEnabled: settings.webSearch?.enabled ?? false,
@@ -207,7 +220,11 @@ function App() {
     handleToolCallRequest,
     handleApprove,
     handleDeny,
-  } = useMCPDialogs({ callTool, policy: toolPolicy });
+  } = useMCPDialogs({
+    callTool,
+    policy: toolPolicy,
+    chatId: currentConversation?.id,
+  });
 
   // Load settings on mount
   useEffect(() => {
@@ -609,6 +626,93 @@ function App() {
     ]
   );
 
+  // What the phone may switch to: the installed models SHIELD can run, and
+  // whatever is loaded now (a hosted model included)
+  const phoneModels = useMemo(() => {
+    const local = installedModels
+      .filter((m) => isRuntimeAvailable(m))
+      .map((m) => ({
+        id: m.id,
+        name: m.displayName,
+        sizeBytes: parseModelSize(m.size),
+      }));
+    if (currentModel && !local.some((m) => m.id === currentModel.id)) {
+      local.unshift({
+        id: currentModel.id,
+        name:
+          modelOptions.find((m) => m.id === currentModel.id)?.displayName ??
+          currentModel.name,
+        sizeBytes: undefined,
+        ...(isRemoteModelId(currentModel.id) ? { remote: true } : {}),
+      });
+    }
+    return local;
+  }, [installedModels, currentModel, modelOptions]);
+
+  // The SHIELD phone app's turns run here, through the same send as the
+  // composer (src/phone). Idle until a paired phone sends something.
+  const { approveFromDesktop, denyFromDesktop } = usePhoneBridge({
+    messages,
+    streamingContent,
+    isGenerating,
+    runningTool,
+    pendingRequest,
+    conversation: currentConversation
+      ? {
+          id: currentConversation.id,
+          title: currentConversation.title,
+          messageCount: currentConversation.messages.length,
+        }
+      : null,
+    isModelLoaded,
+    isModelLoading: isLoading,
+    model: currentModel
+      ? {
+          id: currentModel.id,
+          // The name the desktop's picker shows, not the file's
+          name:
+            modelOptions.find((m) => m.id === currentModel.id)?.displayName ??
+            currentModel.name,
+          remote: isRemoteModelId(currentModel.id),
+        }
+      : null,
+    models: phoneModels,
+    loadError: error,
+    lowMemory: memoryPrompt !== null,
+    loadModel: (id) => {
+      const option = modelOptions.find((m) => m.id === id);
+      if (option) void handleModelSelect(option);
+    },
+    permissionMode: settings.mcp?.mode ?? "ask",
+    chatMode: currentConversation
+      ? { chatId: currentConversation.id, mode: chatMode }
+      : null,
+    setChatMode: (chatId, mode) =>
+      useConversationStore.getState().setPermissionMode(chatId, mode),
+    send: (text) => handleSendMessage(text),
+    stop: handleStopGenerating,
+    approve: () => void handleApprove(false),
+    deny: handleDeny,
+    openChat: loadConversation,
+    newChat: () => handleNewChat(),
+    markPhoneChat: () => updateConversation({ origin: "phone" }),
+    setPermissionMode: async (mode) => {
+      const { settings: current, updateSettings } = useSettingsStore.getState();
+      await updateSettings({ mcp: { ...current.mcp, mode } });
+    },
+  });
+  const approveTool = useCallback(
+    (remember: boolean) => {
+      approveFromDesktop();
+      return handleApprove(remember);
+    },
+    [approveFromDesktop, handleApprove]
+  );
+  const denyTool = useCallback(() => {
+    denyFromDesktop();
+    handleDeny();
+  }, [denyFromDesktop, handleDeny]);
+
   // The Continue button on a paused turn: the same as replying "continue"
   const handleResume = useCallback(
     () => void handleSendMessage("continue"),
@@ -761,6 +865,10 @@ function App() {
             error={error}
             warning={warning}
             onClearHistory={handleClearHistory}
+            onOpenPhoneSettings={() => {
+              setSettingsFocus("phone");
+              setSettingsOpen(true);
+            }}
           />
           {messages.length === 0 && !streamingContent ? (
             <ChatPlaceholder
@@ -816,8 +924,8 @@ function App() {
           )}
           <ToolPermissionBar
             request={pendingRequest}
-            onApprove={handleApprove}
-            onDeny={handleDeny}
+            onApprove={approveTool}
+            onDeny={denyTool}
           />
           <StuckBar isGenerating={isGenerating} />
           {!isGenerating && !pendingRequest && <MemoryCheckCard />}
@@ -873,7 +981,11 @@ function App() {
       <Suspense fallback={null}>
         <LazySettingsDialog
           open={settingsOpen}
-          onOpenChange={setSettingsOpen}
+          onOpenChange={(open) => {
+            setSettingsOpen(open);
+            if (!open) setSettingsFocus(undefined);
+          }}
+          focus={settingsFocus}
           onApplySystemPrompt={setSystemPrompt}
           currentModel={modelOptions.find((m) => m.id === currentModelId)}
         />

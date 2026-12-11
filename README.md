@@ -9,11 +9,13 @@
 [![Latest release](https://img.shields.io/github/v/release/BuQQzz/SHIELD2.0?style=flat-square&logo=github&label=Latest%20release&color=green)](https://github.com/BuQQzz/SHIELD2.0/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/BuQQzz/SHIELD2.0/total?style=flat-square&logo=github&label=Downloads&color=blue)](https://github.com/BuQQzz/SHIELD2.0/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
-![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-0078D6?style=flat-square)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-0078D6?style=flat-square)
 
 ### [⬇️ Download SHIELD for Windows or Linux](https://github.com/BuQQzz/SHIELD2.0/releases/latest)
 
 Windows installer or portable `.exe`, or a Linux AppImage. No account and no sign-up.
+
+**New in 0.5:** [📱 the SHIELD Android app](#-shield-on-your-phone-new-in-05-preview) (preview) to chat with your PC's model from your phone.
 
 <a href="https://github.com/BuQQzz/SHIELD2.0/releases/download/v0.2.0/shield-demo.mp4">
   <img src="docs/media/shield-demo.gif" alt="SHIELD fixing a bug in a Code session: it reads the files, asks before editing, runs the test and reports the fix" width="100%" />
@@ -43,6 +45,36 @@ SHIELD started as a local chatbot. It is now an **agent harness**, built to be a
 - **📒 A record of what really happened.** SHIELD keeps its own log of what each session changed and ran, separately from what the model says it did. Recall, summaries and handoffs build on that record.
 - **🛡️ Safety that explains itself.** Permission prompts say when a call leaves your project or is risky, and a red warning appears before a real folder is deleted. Tool results are treated as untrusted data. SHIELD checks its work with throwaway data rather than your files, and opens pages it built to catch their errors.
 - **⚡ Big models on small GPUs.** Bonsai 2 27B runs with a 32K context, fully on an 8 GB card.
+
+## 📱 SHIELD on your phone (new in 0.5, preview)
+
+The SHIELD Android app is a remote for SHIELD on your PC. The model, its tools, your chats and your files stay on your PC: the phone sends your messages and shows the replies. It talks to your PC directly, over your home Wi-Fi or, away from home, over [Tailscale](https://tailscale.com). No cloud server sits in between, and there's no account.
+
+<p align="center">
+  <img src="docs/media/android/home.png" alt="The SHIELD Android app, connected to the PC's model" width="30%" />
+  <img src="docs/media/android/chat.png" alt="A chat on the phone, with a formatted reply and a table from the PC's model" width="30%" />
+  <img src="docs/media/android/models.png" alt="Switching the PC's model from the phone" width="30%" />
+</p>
+<p align="center">
+  <img src="docs/media/android/notification.png" alt="A finished reply as a notification, with a Reply button" width="45%" />
+  <img src="docs/media/android/approval.png" alt="Approving a command from the phone before it runs on the PC" width="45%" />
+</p>
+
+- **Pair with a QR code.** On the PC, open **Settings › Phone**, turn it on and show the pairing code, then scan it in the app. A code works once, for 10 minutes. A paired phone can show a code to pair another device.
+- **Chat with your PC's model**, with live writing, formatted replies (Markdown, code, tables and charts) and the token speed.
+- **Switch the PC's model** from the phone, from the models on your PC.
+- **Approve tools from the phone.** When the model wants to run a command or change a file, you get the same Allow once / Deny choice as on the PC.
+- **Keep going in the background.** Leave the app or lock the phone and the reply keeps coming. A notification shows it when it's done, and you can reply right in the notification, like a messaging app. Approvals come as notifications too.
+- **Chats open at once, even offline.** They're saved on the phone and catch up when it reconnects.
+- **Away from home:** with Tailscale on the PC and the phone, the app reaches your PC anywhere. A status icon shows which way it's connected.
+
+**Try it:** you need Android 16 or later and SHIELD 0.5 on your PC.
+
+1. On your PC, install SHIELD 0.5 from the [latest releases](https://github.com/BuQQzz/SHIELD2.0/releases), load a model, and open **Settings › Phone**. Turn it on and press **Show pairing code**. If Windows asks whether SHIELD may use the network, allow it on private networks.
+2. On your phone, download `SHIELD-0.5.0-android.apk` from the same release and open it. Android asks you to allow installs from your browser or file app once.
+3. Open the app, tap **Scan the code** and point it at the PC's screen.
+
+This is a preview: it's tested on a Pixel (Android 18 beta) and a OnePlus 8T (Android 16). Please [open an issue](https://github.com/BuQQzz/SHIELD2.0/issues) with your phone model if something doesn't work.
 
 ## Features
 
@@ -107,6 +139,7 @@ Bring your own API key in **Settings › Providers** to run the same harness on 
 | Recall, memory, projects, `AGENTS.md`, Plan mode        | Sign-in services (Notion, Linear, ...): tested up to the browser  |
 | Memory notes and the memory check (new in 0.4)          |                                                                   |
 | Native tool calls on Bonsai 2 27B, team agents included | Linux AppImage (new in 0.3; the app itself is developed on Linux) |
+|                                                         | Android app (new in 0.5, preview)                                 |
 | Connectors: Context7 and your own MCP servers           | Grammar-constrained calls for more model families                 |
 
 ## Tested models

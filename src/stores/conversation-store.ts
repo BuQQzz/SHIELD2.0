@@ -5,6 +5,8 @@ import type {
   Message,
 } from "../types/electron";
 import type { ConversationKind } from "../types/conversation";
+import type { PermissionMode } from "../types/settings";
+import { useSettingsStore } from "../store/settingsStore";
 
 interface ConversationState {
   // Current conversation
@@ -37,6 +39,14 @@ interface ConversationState {
   ) => Promise<void>;
   addMessage: (message: Message) => void;
   updateConversation: (updates: Partial<Conversation>) => void;
+  /**
+   * Sets a conversation's tool approval mode and saves it. The open one
+   * changes in place; another is loaded and saved. False when it is gone.
+   */
+  setPermissionMode: (
+    conversationId: string,
+    mode: PermissionMode
+  ) => Promise<boolean>;
   updateTitle: (title: string) => void;
 
   // Async operations
@@ -70,6 +80,8 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       createdAt: now,
       updatedAt: now,
       modelId,
+      // Each conversation keeps its own mode, starting from the default
+      permissionMode: useSettingsStore.getState().settings.mcp?.mode ?? "ask",
       ...(session ? { kind: session.kind, folder: session.folder } : {}),
       ...(session?.projectId ? { projectId: session.projectId } : {}),
     };
@@ -126,6 +138,29 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     };
 
     set({ currentConversation: updatedConversation });
+  },
+
+  setPermissionMode: async (conversationId, mode) => {
+    const { currentConversation } = get();
+    if (currentConversation?.id === conversationId) {
+      // Not a new message: the chat keeps its place in the list
+      set({
+        currentConversation: { ...currentConversation, permissionMode: mode },
+      });
+      // Not saved until it has a message; saving it now would list it empty
+      if (currentConversation.messages.length > 0)
+        await get().saveCurrentConversation();
+      return true;
+    }
+    const { conversation } = await window.conversations.load(conversationId);
+    if (!conversation) return false;
+    const result = await window.conversations.save({
+      ...conversation,
+      permissionMode: mode,
+    });
+    if (!result.success) return false;
+    await get().loadConversationList();
+    return true;
   },
 
   updateTitle: (title) => {

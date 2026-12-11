@@ -1,6 +1,7 @@
 import type { SavedCapsule } from "./electron";
 import type { Plan } from "../config/plan";
 import type { AgentRunView } from "../agents/runView";
+import type { PermissionMode } from "./settings";
 
 export interface Message {
   id: string;
@@ -102,6 +103,13 @@ export interface Conversation {
   teamOverride?: string;
   /** What the team's agents did, for the Team panel after a restart */
   agentRuns?: AgentRunView[];
+  /** Started from the SHIELD phone app (unset: started on the desktop) */
+  origin?: "phone";
+  /**
+   * How much autonomy tool calls get in this conversation. Set when it is
+   * created, from Settings; unset in older ones, which use that default.
+   */
+  permissionMode?: PermissionMode;
 }
 
 export interface ConversationMetadata {
@@ -116,6 +124,9 @@ export interface ConversationMetadata {
   kind?: ConversationKind;
   folder?: string;
   projectId?: string;
+  /** Started from the SHIELD phone app */
+  origin?: "phone";
+  permissionMode?: PermissionMode;
 }
 
 export interface ConversationStorage {

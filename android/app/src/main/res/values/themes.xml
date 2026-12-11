@@ -1,0 +1,9 @@
+<resources>
+    <!-- Only the window before Compose draws; Compose owns the real theme. -->
+    <style name="Theme.Shield" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/shield_bg</item>
+        <!-- The system splash shows the mark where the intro starts it -->
+        <item name="android:windowSplashScreenBackground">@color/shield_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>
+    </style>
+</resources>

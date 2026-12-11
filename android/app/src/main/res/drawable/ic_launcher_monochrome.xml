@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- The SHIELD mark: a cobalt shield with its top right corner folded over -->
+    <group android:translateX="34.6" android:translateY="32" android:scaleX="0.131" android:scaleY="0.131">
+        <path android:fillColor="#FFFFFF" android:pathData="M41,0 L160,0 L291,122 C287,165 280,205 269,231 L152,333 Q148,337 144,333 L27,231 C16,205 9,165 5,122 C3,100 1,80 0,59 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M160,0 L253,0 L296,59 C295,80 293,100 291,122 Z" />
+    </group>
+</vector>

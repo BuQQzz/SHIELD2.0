@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SummariesMenu, type ChatSummary } from "./SummariesMenu";
+import { PhoneStatusButton } from "./PhoneStatusButton";
 
 interface ChatHeaderProps {
   /** Named in the loading line; the composer's picker shows the model */
@@ -30,6 +31,7 @@ interface ChatHeaderProps {
   error?: string | null;
   warning?: string | null;
   onClearHistory?: () => void;
+  onOpenPhoneSettings?: () => void;
 }
 
 export function ChatHeader({
@@ -38,6 +40,7 @@ export function ChatHeader({
   error,
   warning,
   onClearHistory,
+  onOpenPhoneSettings,
 }: ChatHeaderProps) {
   const { sidebarOpen, toggleSidebar } = useChatStore();
   const { currentConversation, loadConversation } = useConversationStore();
@@ -124,6 +127,7 @@ export function ChatHeader({
 
       {/* Right Section */}
       <div className="flex items-center gap-2">
+        <PhoneStatusButton onOpenSettings={onOpenPhoneSettings} />
         <SummariesMenu
           conversationId={currentConversation?.id}
           summaries={summaries}

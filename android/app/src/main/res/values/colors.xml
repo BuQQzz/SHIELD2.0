@@ -1,0 +1,8 @@
+<resources>
+    <color name="shield_bg">#F7F8FA</color>
+    <color name="shield_mark">#2D5BD8</color>
+    <!-- The logo's two blues: the shield and its folded corner -->
+    <color name="shield_cobalt">#001CBE</color>
+    <color name="shield_fold">#72A2FB</color>
+    <color name="shield_icon_bg">#FFFFFF</color>
+</resources>

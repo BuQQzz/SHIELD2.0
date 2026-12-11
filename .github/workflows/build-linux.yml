@@ -1,0 +1,40 @@
+name: Build Linux
+
+# Run by hand (Actions › Build Linux › Run workflow): builds the Linux
+# AppImage on Ubuntu, where the native modules (sqlite3, node-llama-cpp) get
+# their Linux binaries. The files are kept with the run as an artifact;
+# nothing is published.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Linux AppImage
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build AppImage
+        run: npm run build:linux
+
+      - name: Upload the Linux build
+        uses: actions/upload-artifact@v4
+        with:
+          name: shield-linux
+          path: |
+            release/*/*.AppImage
+            release/*/latest-linux.yml
+          if-no-files-found: error
+          retention-days: 14

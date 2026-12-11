@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
+### Added
+
+- **SHIELD for Android (preview)** (`android/`): a native app (Jetpack Compose, Material 3 Expressive, Android 16+) to chat with the model on your PC from your phone. It connects straight to the PC over home Wi-Fi or Tailscale; the model, tools, chats and files stay on the PC.
+  - Pair by scanning a one-time QR code (valid 10 minutes). A paired phone can show a code to pair another device.
+  - Live replies with Markdown, code, tables and charts; token speed under each reply.
+  - Switch the PC's model, pick a chat's mode, and answer tool approvals (Allow once / Deny) from the phone.
+  - Replies keep going in the background, with a notification when they finish. The notification shows the conversation and takes a reply; approvals have Allow once and Deny buttons.
+  - Chats are saved on the phone, open offline, and catch up after a dropped connection.
+  - Release APKs are signed with SHIELD's own key, so later versions install as updates.
+- **Phone gateway on the desktop** (`electron/gateway/`): a WebSocket server (protocol v0, `protocol/`) that the app pairs with. Off until turned on in **Settings › Phone**, which shows the pairing code, the paired phones (each can be unpaired), and whether Tailscale is running. Each phone has its own key, and the PC proves itself to the phone before any message.
+
 ## [0.4.1] - 2026-11-15
 
 ### Fixed

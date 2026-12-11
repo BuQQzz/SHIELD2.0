@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The desktop gateway speaks plain ws:// on the home network or over
+     Tailscale (which encrypts the link itself); the pairing token
+     authenticates. This file can't limit cleartext to private address
+     ranges, so the app refuses public hosts in code instead (Phase 2). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

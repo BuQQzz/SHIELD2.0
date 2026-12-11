@@ -2,6 +2,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ComponentPropsWithoutRef, memo } from "react";
 import { LazyCodeBlock } from "../lazy";
+import { ChartBlock } from "./ChartBlock";
+import { tidyMarkdown } from "../../lib/markdownTidy";
 
 interface MessageContentProps {
   content: string;
@@ -23,6 +25,9 @@ export const MessageContent = memo(function MessageContent({
           const match = /language-(\w+)/.exec(className || "");
           const codeContent = String(children).replace(/\n$/, "");
 
+          if (!inline && match?.[1] === "chart") {
+            return <ChartBlock source={codeContent} />;
+          }
           return !inline && match ? (
             <LazyCodeBlock language={match[1] || "text"} code={codeContent} />
           ) : (
@@ -192,7 +197,7 @@ export const MessageContent = memo(function MessageContent({
         },
       }}
     >
-      {content}
+      {tidyMarkdown(content)}
     </ReactMarkdown>
   );
 });
