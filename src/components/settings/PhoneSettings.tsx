@@ -5,11 +5,12 @@
  * network until it's turned on.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Smartphone, QrCode, Trash2, RefreshCw } from "lucide-react";
+import { Smartphone, QrCode, Trash2, RefreshCw, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { PhoneGatewayInfo, PhonePairing } from "@/types/electron";
+import { tailscaleNote } from "@/phone/tailscaleNote";
 
 const api = () => window.electronAPI?.phone;
 
@@ -24,6 +25,7 @@ export function PhoneSettings() {
   const [pairing, setPairing] = useState<PhonePairing | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [startingTailscale, setStartingTailscale] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const refresh = useCallback(async () => {
@@ -71,7 +73,17 @@ export function PhoneSettings() {
     }
   };
 
+  const startTailscale = async () => {
+    setStartingTailscale(true);
+    try {
+      setInfo(await api()!.startTailscale());
+    } finally {
+      setStartingTailscale(false);
+    }
+  };
+
   const expired = pairing ? pairing.expiresAt <= now : false;
+  const note = info ? tailscaleNote(info.tailscale) : null;
 
   return (
     <div className="space-y-4">
@@ -101,6 +113,38 @@ export function PhoneSettings() {
 
       {info?.enabled && info.running && (
         <>
+          <div className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2 text-xs">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  info.tailscale === "running"
+                    ? "bg-emerald-500"
+                    : note?.problem
+                      ? "bg-amber-500"
+                      : "bg-muted-foreground/40"
+                }`}
+              />
+              <span className={note ? "text-muted-foreground" : ""}>
+                {note?.text ?? "Tailscale is connected, so your phone can reach this PC away from home."}
+              </span>
+            </div>
+            {note?.action && (
+              <Button size="sm" variant="outline" disabled={startingTailscale} onClick={() => void startTailscale()}>
+                {startingTailscale && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+                {startingTailscale ? "Starting…" : note.action}
+              </Button>
+            )}
+            {info.tailscale === "missing" && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void window.electronAPI?.system?.openExternal("https://tailscale.com/download")}
+              >
+                Get Tailscale
+              </Button>
+            )}
+          </div>
+
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium">Pair a phone</span>
@@ -162,7 +206,9 @@ export function PhoneSettings() {
                       <div className="flex items-center gap-2">
                         <span className="truncate">{d.name}</span>
                         {d.connected && (
-                          <span className="rounded bg-emerald-500/15 px-1.5 text-xs text-emerald-600">connected</span>
+                          <span className="rounded bg-emerald-500/15 px-1.5 text-xs text-emerald-600">
+                            {d.via === "tailscale" ? "connected over Tailscale" : "connected"}
+                          </span>
                         )}
                       </div>
                       <p className="text-xs text-muted-foreground">

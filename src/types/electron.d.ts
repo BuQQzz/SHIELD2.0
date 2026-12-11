@@ -806,7 +806,11 @@ export interface PhoneGatewayInfo {
     pairedAt: string;
     lastSeenAt?: string;
     connected: boolean;
+    /** How a connected phone reached this PC */
+    via?: "lan" | "tailscale";
   }[];
+  /** Whether a phone can reach this PC away from home */
+  tailscale: "missing" | "running" | "starting" | "not-started" | "stopped" | "needs-login";
 }
 
 export interface PhonePairing {
@@ -825,6 +829,8 @@ export interface PhoneAPI {
   setSyncChats: (syncChats: boolean) => Promise<PhoneGatewayInfo>;
   createPairing: (address?: string) => Promise<PhonePairing | { error: string }>;
   revoke: (deviceId: string) => Promise<PhoneGatewayInfo>;
+  /** Open or reconnect Tailscale */
+  startTailscale: () => Promise<PhoneGatewayInfo>;
   /** The bridge is listening (true) or gone (false) */
   ready: (ready: boolean) => void;
   /** A frame for one phone connection, or every phone without one */

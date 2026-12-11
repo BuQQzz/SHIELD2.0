@@ -10,6 +10,7 @@ import { ConversationStorageService } from "../services/ConversationStorageServi
 import { GatewayServer, type RendererState } from "../gateway/GatewayServer.js";
 import { PairingStore } from "../gateway/pairing.js";
 import { localAddresses, wakeMacs } from "../gateway/network.js";
+import { TailscaleWatcher, type TailscaleState } from "../gateway/tailscale.js";
 import type { ChatGet, ChatsList, PcFrame, PhoneFrame } from "../gateway/protocol.js";
 import { toChatSummary, toPhoneMessages, type SavedMessage } from "../../src/phone/chatView.js";
 
@@ -22,7 +23,9 @@ export interface PhoneGatewayInfo {
   error?: string;
   syncChats: boolean;
   addresses: { address: string; interface: string; kind: "lan" | "tailscale" }[];
-  devices: { id: string; name: string; pairedAt: string; lastSeenAt?: string; connected: boolean }[];
+  devices: { id: string; name: string; pairedAt: string; lastSeenAt?: string; connected: boolean; via?: "lan" | "tailscale" }[];
+  /** Whether a phone can reach this PC away from home */
+  tailscale: TailscaleState;
 }
 
 export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
@@ -31,6 +34,7 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
   /** The renderer's bridge is mounted and listening */
   let rendererReady = false;
   let awake: number | null = null;
+  const tailscale = new TailscaleWatcher();
 
   const isChat = (kind: string | undefined) => !kind || kind === "chat";
 
@@ -108,7 +112,13 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
   const info = (): PhoneGatewayInfo => {
     const config = store.get();
     const status = server.status(config.port);
-    const connected = new Set(status.connected.map((c) => c.deviceId));
+    const connected = new Map(status.connected.map((c) => [c.deviceId, c.remote]));
+    // Tailscale hands out 100.64.0.0/10 and fd7a:115c:a1e0::/48
+    const via = (remote: string): "lan" | "tailscale" =>
+      /^(::ffff:)?100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(remote) ||
+      remote.toLowerCase().startsWith("fd7a:115c:a1e0")
+        ? "tailscale"
+        : "lan";
     return {
       enabled: config.enabled,
       running: status.running,
@@ -122,7 +132,9 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
         pairedAt: d.pairedAt,
         ...(d.lastSeenAt ? { lastSeenAt: d.lastSeenAt } : {}),
         connected: connected.has(d.id),
+        ...(connected.has(d.id) ? { via: via(connected.get(d.id)!) } : {}),
       })),
+      tailscale: tailscale.status.state,
     };
   };
 
@@ -138,6 +150,8 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
       await server.stop();
     }
     keepAwake(server.running);
+    if (server.running) tailscale.watch();
+    else tailscale.unwatch();
   };
 
   ipcMain.handle("gateway:info", () => info());
@@ -166,6 +180,12 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
     const uri = `shield://pair?${params.toString()}`;
     const qr = await QRCode.toDataURL(uri, { errorCorrectionLevel: "M", margin: 1, width: 280 });
     return { uri, qr, host, expiresAt };
+  });
+
+  /** Open or reconnect Tailscale so the phone can reach this PC away from home */
+  ipcMain.handle("gateway:start-tailscale", async () => {
+    await tailscale.start();
+    return info();
   });
 
   ipcMain.handle("gateway:revoke", (_e, deviceId: string) => {
@@ -206,6 +226,7 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
   return {
     shutdown: async () => {
       keepAwake(false);
+      tailscale.unwatch();
       await server.stop();
     },
   };

@@ -89,6 +89,8 @@ function App() {
   const [currentModelId, setCurrentModelId] =
     useState<string>(DEFAULT_MODEL_ID);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** A section to scroll to when Settings opens */
+  const [settingsFocus, setSettingsFocus] = useState<"phone" | undefined>();
   const streamingContentRef = useRef("");
   const inputRef = useRef<ChatInputRef>(null);
 
@@ -855,6 +857,10 @@ function App() {
             error={error}
             warning={warning}
             onClearHistory={handleClearHistory}
+            onOpenPhoneSettings={() => {
+              setSettingsFocus("phone");
+              setSettingsOpen(true);
+            }}
           />
           {messages.length === 0 && !streamingContent ? (
             <ChatPlaceholder
@@ -967,7 +973,11 @@ function App() {
       <Suspense fallback={null}>
         <LazySettingsDialog
           open={settingsOpen}
-          onOpenChange={setSettingsOpen}
+          onOpenChange={(open) => {
+            setSettingsOpen(open);
+            if (!open) setSettingsFocus(undefined);
+          }}
+          focus={settingsFocus}
           onApplySystemPrompt={setSystemPrompt}
           currentModel={modelOptions.find((m) => m.id === currentModelId)}
         />

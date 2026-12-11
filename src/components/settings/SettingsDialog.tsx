@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -25,6 +25,8 @@ interface SettingsDialogProps {
   onOpenChange: (open: boolean) => void;
   onApplySystemPrompt?: (prompt: string) => Promise<void>;
   currentModel?: ModelOption | null;
+  /** A section to scroll to on opening */
+  focus?: "phone";
 }
 
 export function SettingsDialog({
@@ -32,9 +34,21 @@ export function SettingsDialog({
   onOpenChange,
   onApplySystemPrompt,
   currentModel,
+  focus,
 }: SettingsDialogProps) {
   const { settings } = useSettingsStore();
   const [activeTab, setActiveTab] = useState("general");
+  const phoneRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open || focus !== "phone") return;
+    setActiveTab("config");
+    // Once the dialog has laid out, and again after the sections above have
+    // loaded and grown
+    const scroll = () => phoneRef.current?.scrollIntoView({ block: "start" });
+    const timers = [setTimeout(scroll, 80), setTimeout(scroll, 500)];
+    return () => timers.forEach(clearTimeout);
+  }, [open, focus]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -87,7 +101,7 @@ export function SettingsDialog({
               <h3 className="text-sm font-semibold">Memory</h3>
               <MemorySettings />
             </div>
-            <div className="space-y-3 pt-5">
+            <div ref={phoneRef} className="space-y-3 pt-5">
               <h3 className="text-sm font-semibold">Phone</h3>
               <PhoneSettings />
             </div>

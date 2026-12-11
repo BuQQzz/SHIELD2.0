@@ -702,6 +702,7 @@ const phoneAPI: PhoneAPI = {
   createPairing: (address) =>
     ipcRenderer.invoke("gateway:create-pairing", address),
   revoke: (deviceId) => ipcRenderer.invoke("gateway:revoke", deviceId),
+  startTailscale: () => ipcRenderer.invoke("gateway:start-tailscale"),
   ready: (ready) => ipcRenderer.send("gateway:ready", ready),
   send: (frame, connectionId) =>
     ipcRenderer.send("gateway:frame", frame, connectionId),
