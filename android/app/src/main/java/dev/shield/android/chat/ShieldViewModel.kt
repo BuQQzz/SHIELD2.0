@@ -9,13 +9,16 @@ import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.shield.android.data.ChatCache
 import dev.shield.android.data.ConnState
 import dev.shield.android.data.Connection
 import dev.shield.android.data.Pairing
 import dev.shield.android.data.PairingRepository
 import dev.shield.android.protocol.ApprovalAnswer
 import dev.shield.android.protocol.ApprovalDecision
+import dev.shield.android.protocol.Chat
 import dev.shield.android.protocol.ChatGet
+import dev.shield.android.protocol.ChatOrigin
 import dev.shield.android.protocol.ChatMode
 import dev.shield.android.protocol.ChatModeSet
 import dev.shield.android.protocol.ChatSend
@@ -35,7 +38,11 @@ import dev.shield.android.protocol.SettingsValues
 import dev.shield.android.protocol.TurnEnded
 import dev.shield.android.protocol.Settings as SettingsFrame
 import dev.shield.android.protocol.TurnStop
+import java.io.File
+import java.time.Instant
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +55,10 @@ import kotlinx.coroutines.launch
 class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     private val pairings = PairingRepository(app)
     private val connection = Connection(viewModelScope, deviceName(app), appVersion(app))
+
+    /** Chats saved on the phone; read and written one at a time, off the main thread */
+    private val cache = ChatCache(File(app.filesDir, "chat-cache"))
+    private val disk = Dispatchers.IO.limitedParallelism(1)
 
     val conn: StateFlow<ConnState> = connection.state
 
@@ -114,12 +125,20 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
             onWifi,
         )
         viewModelScope.launch {
-            pairings.pairing.first()?.let { connection.connect(it) }
+            pairings.pairing.first()?.let { p ->
+                // Saved chats first, so the drawer has them before the PC answers
+                val saved = withContext(disk) { cache.open(p.token); cache.chats() }
+                if (_chats.value.isEmpty()) _chats.value = saved
+                connection.connect(p)
+            }
         }
         viewModelScope.launch {
             connection.frames.collect { frame ->
                 when (frame) {
-                    is Chats -> if (frame.requestId == chatsRequest) _chats.value = frame.items
+                    is Chats -> if (frame.requestId == chatsRequest) {
+                        _chats.value = frame.items
+                        viewModelScope.launch(disk) { cache.saveChats(frame.items) }
+                    }
                     is ModelStatus -> onModelStatus(frame)
                     is Models -> if (frame.requestId == modelsRequest) _model.update { it.copy(choices = frame.items) }
                     is SettingsFrame -> onSettings(frame)
@@ -141,7 +160,11 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     else -> {
                         val wasStale = _chat.value.stale
+                        val runningTurn = _chat.value.turnId
                         _chat.update { it.apply(frame) }
+                        if (frame is Chat) viewModelScope.launch(disk) { cache.saveChat(frame.chat, frame.messages) }
+                        // The open chat's reply finished: save it as it stands
+                        if (frame is TurnEnded && frame.turnId == runningTurn) saveOpenChat()
                         // A turn that lost frames ended: the saved chat has its whole text
                         if (frame is TurnEnded && wasStale && !_chat.value.busy) {
                             _chat.update { it.copy(stale = false) }
@@ -173,6 +196,8 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         val p = Pairing.parse(link) ?: return false
         viewModelScope.launch {
             pairings.save(p)
+            // Another PC (or a fresh pairing) starts with no saved chats
+            _chats.value = withContext(disk) { cache.open(p.token); cache.chats() }
             connection.connect(p)
         }
         return true
@@ -181,6 +206,7 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     fun unpair() {
         connection.disconnect()
         viewModelScope.launch { pairings.clear() }
+        viewModelScope.launch(disk) { cache.forget() }
         _chat.value = ChatState()
         _chats.value = emptyList()
     }
@@ -226,7 +252,41 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     fun openChat(chatId: String) {
         if (_chat.value.busy && _chat.value.chatId != chatId) return
         _chat.value = ChatState(chatId = chatId).loadingChat()
-        connection.send(ChatGet(id(), chatId))
+        val asked = connection.send(ChatGet(id(), chatId))
+        viewModelScope.launch {
+            val saved = withContext(disk) { cache.chat(chatId) }
+            // Only if the PC hasn't answered yet: its copy is newer
+            val open = _chat.value
+            if (open.chatId != chatId || !open.loading) return@launch
+            _chat.value = when {
+                saved != null -> open.apply(Chat("", saved.chat, saved.messages))
+                !asked -> open.copy(loading = false, notice = "Connect to your PC to open this chat.")
+                else -> open
+            }
+        }
+    }
+
+    /**
+     * Saves the open chat once its reply is done, and puts it first in the
+     * drawer: a new chat shows up there without asking the PC.
+     */
+    private fun saveOpenChat() {
+        val c = _chat.value
+        val chatId = c.chatId ?: return
+        if (c.busy) return
+        val now = Instant.now().toString()
+        val known = _chats.value.firstOrNull { it.id == chatId }
+        val preview = c.messages.lastOrNull { it.role == dev.shield.android.protocol.Role.Assistant && it.text.isNotBlank() }
+            ?.text?.take(160)
+        val summary = (known ?: ChatSummary(chatId, c.title ?: "New chat", now, ChatOrigin.Phone)).copy(
+            title = c.title ?: known?.title ?: "New chat",
+            updatedAt = now,
+            preview = preview ?: known?.preview,
+            permissionMode = c.mode ?: known?.permissionMode,
+        )
+        _chats.update { list -> listOf(summary) + list.filterNot { it.id == chatId } }
+        val messages = c.saved(now)
+        viewModelScope.launch(disk) { cache.saveChat(summary, messages) }
     }
 
     /** Rereads the open chat, keeping what's on screen until the answer comes */

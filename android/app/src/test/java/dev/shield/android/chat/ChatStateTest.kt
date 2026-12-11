@@ -99,4 +99,15 @@ class ChatStateTest {
         assertTrue(s.stale)
         assertEquals(before.page, s.page) // same view: no page turn
     }
+    @Test
+    fun savesOnlyFinishedMessages() {
+        val running = started().apply(TurnToken("t1", 0, "Half a"))
+        // The reply still being written isn't saved
+        assertEquals(listOf("u1"), running.saved("now").map { it.id })
+        val done = running.apply(TurnToken("t1", 1, " reply")).apply(TurnEnded("t1", TurnOutcome.Done))
+        assertEquals(listOf("What's big on D?", "Half a reply"), done.saved("now").map { it.text })
+        // A stopped reply with nothing in it isn't either
+        val stopped = started().apply(TurnEnded("t1", TurnOutcome.Stopped))
+        assertEquals(listOf("u1"), stopped.saved("now").map { it.id })
+    }
 }

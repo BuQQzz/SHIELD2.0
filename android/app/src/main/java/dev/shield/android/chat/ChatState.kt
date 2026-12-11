@@ -141,6 +141,15 @@ data class ChatState(
         else -> this
     }
 
+    /**
+     * The finished messages, as the phone saves them: no reply still being
+     * written, and no empty reply that failed or was stopped. Saved
+     * messages have no times of their own; [now] stands in.
+     */
+    fun saved(now: String): List<Message> = messages
+        .filterNot { it.live || it.id == PLACEHOLDER || (it.role == Role.Assistant && it.text.isBlank() && it.tools.isEmpty()) }
+        .map { Message(it.id, it.role, it.text, now, it.tools.ifEmpty { null }, it.stats) }
+
     /** Changes the live reply of [turn], if that's the turn running here */
     private fun mine(turn: String, change: (UiMessage) -> UiMessage): ChatState {
         if (turn != turnId) return this
