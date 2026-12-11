@@ -46,6 +46,8 @@ export interface ModelConfig {
   contextSize?: number;
   /** The user chose to load despite a low-memory warning */
   allowLowMemory?: boolean;
+  /** A hosted model that takes tool definitions (services/chatTypes.ts) */
+  nativeToolCalls?: boolean;
 }
 
 export interface ChatOptions {

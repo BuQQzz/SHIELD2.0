@@ -50,6 +50,8 @@ interface UseAgentTeamProps {
   allowedPaths: string[];
   workspaceFolder?: string;
   modelName?: string;
+  /** Whether the loaded hosted model takes tool definitions; unset: its provider did not say (ModelInfo.nativeToolCalls) */
+  hostedTools?: boolean;
   sampling: Sampling;
 }
 
@@ -101,6 +103,7 @@ export function useAgentTeam({
   allowedPaths,
   workspaceFolder,
   modelName,
+  hostedTools,
   sampling,
 }: UseAgentTeamProps) {
   /** What the running sub-agent last did, for the UI */
@@ -124,7 +127,7 @@ export function useAgentTeam({
       // The turn this delegation belongs to: a newer message ends it too
       const turn = useGenerationStore.getState().turn;
       // Agents call tools natively when the model does, as the main session
-      const native = usesNativeToolCalling(modelName ?? "");
+      const native = usesNativeToolCalling(modelName ?? "", hostedTools);
       const roleTools = (spec: {
         role: Parameters<typeof toolsForRole>[0];
       }) => [
@@ -221,6 +224,7 @@ export function useAgentTeam({
       allowedPaths,
       workspaceFolder,
       modelName,
+      hostedTools,
       sampling,
       conversationId,
     ]

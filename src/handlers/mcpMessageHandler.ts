@@ -28,7 +28,11 @@ import { hostOs, type HostOs } from "../utils/platform";
 import { isRemovalNote } from "../services/historyCompaction";
 import { closestLines } from "../utils/closestLines";
 import { CODE_FILE, outline } from "../utils/codeOutline";
-import { buildActNowPrompt, endsByAnnouncing } from "./mcpRetryPolicy";
+import {
+  buildActNowPrompt,
+  buildEmptyReplyPrompt,
+  endsByAnnouncing,
+} from "./mcpRetryPolicy";
 import { changedCodeFile, filesRun, runReminder } from "./runReminder";
 
 export interface MCPMessageHandlerProps {
@@ -108,6 +112,12 @@ export interface MCPMessageHandlerProps {
    * (runReminder.ts). Per model: ModelMetadata.remindToRun
    */
   remindToRun?: boolean;
+  /**
+   * When a reply after the tool results comes back empty, ask once, and if
+   * it is still empty say so in the chat. Off for a Team agent, whose runner
+   * asks for its report itself (agentRunner SHORT_REPORT_REQUEST).
+   */
+  retryEmptyReply?: boolean;
   /**
    * Reads a file as it is now, or null. When an edit_file finds no exact
    * match, the file's closest lines go into the error (closestLines.ts).
@@ -674,6 +684,7 @@ export async function processMCPToolCalls(
     isStopped,
     readFile,
     remindToRun = false,
+    retryEmptyReply = false,
   } = props;
 
   // A single request usually needs several tool calls in sequence: list a
@@ -1041,7 +1052,7 @@ export async function processMCPToolCalls(
       .filter(Boolean)
       .join("\n");
 
-    const reply = await continueConversation(
+    let reply = await continueConversation(
       `
 You executed ${formattedResults.length} tool call(s). Here are the results:
 
@@ -1050,6 +1061,28 @@ ${formattedResults.join("\n\n")}
 ${guidance}
 `.trim()
     );
+
+    // An empty reply ended the turn without a word, and the user had to type
+    // "continue". Ask once; if it is still empty, say so
+    if (
+      retryEmptyReply &&
+      typeof reply === "string" &&
+      reply.trim() === "" &&
+      !isStopped?.()
+    ) {
+      console.warn("[MCP] Empty reply after the tool results; asked once");
+      reply = await continueConversation(buildEmptyReplyPrompt());
+      if (typeof reply === "string" && reply.trim() === "" && !isStopped?.()) {
+        addMessage({
+          id: `${Date.now()}-tool-empty-reply`,
+          role: "assistant",
+          content:
+            "The model sent an empty reply after the last result, twice. Press Continue to carry on.",
+          timestamp: new Date(),
+          resumable: true,
+        });
+      }
+    }
 
     if (typeof reply !== "string" || reply.trim() === "") {
       break; // Nothing came back to inspect for follow-up calls

@@ -125,6 +125,20 @@ describe("a model's real window", () => {
     });
   });
 
+  it("reads whether the model takes tool definitions", () => {
+    const withParams = (supported_params: unknown) =>
+      parseCatalogModel({
+        model: { ...catalogEntry.model, supported_params },
+      })?.tools;
+    expect(withParams({ tools: true, top_p: true })).toBe(true);
+    expect(withParams(["temperature", "tools"])).toBe(true);
+    // Listed without tools: the model takes none
+    expect(withParams({ tools: false })).toBe(false);
+    expect(withParams({ top_p: true })).toBe(false);
+    expect(withParams(["temperature"])).toBe(false);
+    expect(withParams(undefined)).toBe(undefined);
+  });
+
   it("falls back to the window when no input limit is given", () => {
     expect(
       parseCatalogModel({ model: { context_window: 200000 } })?.usable

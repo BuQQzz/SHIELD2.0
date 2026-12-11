@@ -241,6 +241,12 @@ export class ModelRuntime {
               : "default, the provider did not say"
       })`
     );
+    // Native tool calls unless the provider's catalog lists what the model
+    // takes without tools; then the model writes its calls as text
+    const tools = catalog?.tools;
+    console.log(
+      `[Remote] Tool calls for ${parsed.model}: ${tools === false ? "as text (the catalog lists no tools)" : tools ? "native (the catalog lists tools)" : "native (the catalog does not say)"}`
+    );
     await this.remote.attach(
       {
         providerId: provider.id,
@@ -254,11 +260,12 @@ export class ModelRuntime {
         ...(catalog?.maxOutputTokens
           ? { maxOutputTokens: catalog.maxOutputTokens }
           : {}),
+        tools,
       },
       this.systemPrompt
     );
     this.engine = "remote";
-    this.remoteModel = { ...config, contextSize };
+    this.remoteModel = { ...config, contextSize, nativeToolCalls: tools };
     return {};
   }
 

@@ -159,6 +159,25 @@ describe("adaptRequestBody", () => {
     });
   });
 
+  it("leaves tool definitions out only for a model that takes none", () => {
+    const withTools = {
+      ...llamaBody,
+      tools: [{ type: "function", function: { name: "read_text_file" } }],
+      tool_choice: "none",
+    };
+    // The provider did not say: sent
+    expect(adaptRequestBody(withTools, endpoint).tools).toEqual(
+      withTools.tools
+    );
+    const adapted = adaptRequestBody(withTools, { ...endpoint, tools: true });
+    expect(adapted.tools).toEqual(withTools.tools);
+    expect(adapted.tool_choice).toBe("none");
+    // It listed what the model takes, without tools: left out
+    const none = adaptRequestBody(withTools, { ...endpoint, tools: false });
+    expect(none).not.toHaveProperty("tools");
+    expect(none).not.toHaveProperty("tool_choice");
+  });
+
   it("does not ask when it is not required", () => {
     expect(
       adaptRequestBody(llamaBody, { ...endpoint, requireZdr: false })

@@ -701,14 +701,21 @@ export function detectModelFamily(modelName: string): ModelFamily {
 }
 
 /**
- * Tools go as native function definitions for Gemma 4, catalog models that
- * set nativeToolCalls, and every hosted model. A hosted API returns structured
- * calls; asked for SHIELD's text form instead, deepseek-v4.1-flash mixed in its
- * own DSML markup and 5 of its calls failed in two short sessions
- * (Experiential, 2026-11-15).
+ * Whether the model's tools go to it as definitions and its calls come back
+ * structured. Local: the Gemma 4 family and the catalog's nativeToolCalls
+ * models. Hosted: every model, unless its provider listed what the model
+ * takes and tools were not among them (`hostedTools` false,
+ * RemoteEndpoint.tools). A hosted API returns structured calls; asked for
+ * SHIELD's text form instead, deepseek-v4.1-flash mixed in its own DSML
+ * markup and 5 of its calls failed in two short sessions (Experiential,
+ * 2026-11-15).
  */
-export function usesNativeToolCalling(modelName: string): boolean {
-  if (modelName.toLowerCase().startsWith("remote:")) return true;
+export function usesNativeToolCalling(
+  modelName: string,
+  hostedTools?: boolean
+): boolean {
+  if (modelName.toLowerCase().startsWith("remote:"))
+    return hostedTools !== false;
   return (
     /(?:^|[^a-z0-9])gemma[-_ ]?4(?=$|[^a-z0-9])/i.test(modelName) ||
     MODEL_CATALOG.some(

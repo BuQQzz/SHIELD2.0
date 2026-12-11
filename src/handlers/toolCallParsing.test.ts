@@ -929,6 +929,34 @@ describe("Qwen 3.8 calls swallowed into one value (2026-11-05)", () => {
   });
 });
 
+describe("a reply that stops inside or just after the closing tags", () => {
+  const start =
+    '<tool_call>\n<server>plan</server>\n<tool>update_plan</tool>\n<arguments>{"plan":[{"step":"Create folders","status":"in_progress"}]}</arguments>';
+
+  it.each(["", "\n</tool", "\n</tool_call", "\n<"])(
+    "is closed and runs when it ends with %j (Experiential, 2026-11-16)",
+    (tail) => {
+      const text = closeFinishedCall(start + tail);
+      expect(cutOffToolCall(text)).toBeNull();
+      const calls = extractToolCalls(text, { enableXmlToolCalls: true });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ tool: "update_plan" });
+    }
+  );
+
+  it("leaves a finished call alone", () => {
+    const text = `${start}\n</tool_call>`;
+    expect(closeFinishedCall(text)).toBe(text);
+  });
+
+  it("still counts as cut off when the arguments stop partway", () => {
+    const text =
+      '<tool_call>\n<server>plan</server>\n<tool>update_plan</tool>\n<arguments>{"plan":[{"step":"Crea';
+    expect(closeFinishedCall(text)).toBe(text);
+    expect(cutOffToolCall(text)).not.toBeNull();
+  });
+});
+
 describe("a reply that stops right after its call's arguments", () => {
   const start =
     "I'll write it.\n\n<tool_call>\n<server>filesystem</server>\n<tool>write_file</tool>\n<arguments>";

@@ -120,6 +120,72 @@ function toToolCall(name: string, body: string): string {
   );
 }
 
+const OPEN_PARAMETER = `<\\s*${BARS}\\s*DSML\\s*${BARS}\\s*parameter\\s+name\\s*=\\s*"([^"]+)"([^>]*)>`;
+
+/**
+ * Two calls that carried DSML inside a SHIELD call's JSON (a hosted model
+ * through Experiential, 2026-11-16); neither ran:
+ *
+ * - the tool as the arguments' one key, the real arguments as a DSML
+ *   parameter in its value, and the server's name as the tool:
+ *   `<tool>filesystem</tool><arguments>{"list_directory":"\n<DSML parameter
+ *   name=\"path\" string=\"true\">C:\\..."}</arguments>`
+ * - the call wrapped in itself, with `</server>` and a parameter inside the
+ *   JSON: `<tool>tool_call</tool><arguments>{"server":"filesystem</server>
+ *   <DSML parameter name="tool">create_directory","arguments":"{...}"}`
+ */
+function repairWrappedCalls(content: string): string {
+  const wrapped = new RegExp(
+    // The newline between them is the two characters `\n`, and the quotes
+    // round the parameter's name carry a backslash: it was JSON-escaped
+    `<tool>\\s*tool_call\\s*</tool>\\s*<arguments>\\s*\\{\\s*"server"\\s*:\\s*"[^"<]*<\\/server>(?:\\s|\\\\n)*` +
+      `<\\s*${BARS}\\s*DSML\\s*${BARS}\\s*parameter\\s+name\\s*=\\s*\\\\?"tool\\\\?"[^>]*>([\\w.-]+)"\\s*,\\s*` +
+      `"arguments"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"\\s*\\}\\s*<\\/arguments>`,
+    "g"
+  );
+  const inKey = new RegExp(
+    `<tool>([^<]*)</tool>\\s*<arguments>(\\{[\\s\\S]*?\\})\\s*</arguments>`,
+    "g"
+  );
+  return content
+    .replace(wrapped, (whole, tool: string, escaped: string) => {
+      try {
+        const decoded = JSON.parse(`"${escaped}"`) as string;
+        JSON.parse(decoded);
+        const { tool: name } = splitToolCallName(tool);
+        return `<tool>${name}</tool>\n<arguments>${decoded}</arguments>`;
+      } catch {
+        return whole;
+      }
+    })
+    .replace(inKey, (whole, outer: string, json: string) => {
+      try {
+        const parsed = JSON.parse(json) as Record<string, unknown>;
+        const keys = Object.keys(parsed);
+        const value = parsed[keys[0] ?? ""];
+        if (keys.length !== 1 || typeof value !== "string") return whole;
+        const key = keys[0]!;
+        const opens = [...value.matchAll(new RegExp(OPEN_PARAMETER, "g"))];
+        if (opens.length === 0) return whole;
+        const args: Record<string, unknown> = {};
+        opens.forEach((open, i) => {
+          const from = (open.index ?? 0) + open[0].length;
+          const to = opens[i + 1]?.index ?? value.length;
+          const raw = value
+            .slice(from, to)
+            .replace(new RegExp(`\\s*${STRAY_CLOSER}\\s*$`), "");
+          args[open[1]!] = argumentValue(open[2] ?? "", raw);
+        });
+        const { tool } = splitToolCallName(key);
+        return outer.trim() === tool
+          ? whole
+          : `<tool>${tool}</tool>\n<arguments>${JSON.stringify(args)}</arguments>`;
+      } catch {
+        return whole;
+      }
+    });
+}
+
 /** Whether the text holds any DSML markup, cheaply: it is asked per token */
 export function hasDsml(content: string): boolean {
   return content.includes("DSML");
@@ -132,7 +198,7 @@ export function hasDsml(content: string): boolean {
 export function normaliseDsml(content: string): string {
   if (!hasDsml(content)) return content;
   return (
-    content
+    repairWrappedCalls(content)
       // A SHIELD call whose closing tag came out in DSML
       .replace(CORRUPT_NAME, "$1</$2>")
       .replace(CORRUPT_ARGUMENTS, "$1</arguments>$2")

@@ -180,6 +180,9 @@ describe("a hosted model among the app's rules", () => {
   it("gets the generic prompt and native tool calls, whatever the model is called", () => {
     expect(detectModelFamily(option!.name)).toBe("generic");
     expect(usesNativeToolCalling(option!.name)).toBe(true);
+    // Text calls only when its provider said it takes no tool definitions
+    expect(usesNativeToolCalling(option!.name, false)).toBe(false);
+    expect(usesNativeToolCalling("Qwen3-Coder", true)).toBe(false);
     expect(detectModelFamily("Qwen3 Coder 30B")).toBe("qwen");
   });
 });

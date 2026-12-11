@@ -45,6 +45,7 @@ import {
 } from "./llamaServer/nativeCalls.js";
 import {
   nativeHistory,
+  withoutBlankReplies,
   type WireMessage,
 } from "./llamaServer/nativeHistory.js";
 import { isToolResultTurn } from "./contextBreakdown.js";
@@ -1085,11 +1086,22 @@ export class LlamaServerProvider {
    * `reasoning_content` (withRequestThinking).
    */
   private messages(extra?: ChatMessage) {
-    const turns = withRequestThinking(
-      [...this.history, ...(extra ? [extra] : [])],
-      this.thoughtFloor
+    const turns = withoutBlankReplies(
+      withRequestThinking(
+        [...this.history, ...(extra ? [extra] : [])],
+        this.thoughtFloor
+      )
     );
-    const wire = this.nativeTools.length > 0 ? nativeHistory(turns) : turns;
+    const wire =
+      this.nativeTools.length > 0
+        ? nativeHistory(
+            turns,
+            // Hosted: only calls to the tools this request declares
+            this.endpoint
+              ? new Set(this.nativeTools.map((tool) => tool.function.name))
+              : undefined
+          )
+        : turns;
     return [
       { role: "system", content: this.systemContent() },
       ...wire.map(asWire),
@@ -1459,11 +1471,14 @@ export class LlamaServerProvider {
           if (content) written += content;
           // The same written as plain text: IQ1_M went on for 5 minutes
           // with made-up results and was summarised 8 times (2026-11-05)
+          // Both are llama-server's failure, never checked on a hosted
+          // model, whose reply may well quote that framing
           const imagined =
             content &&
+            !this.endpoint &&
             this.nativeTools.length > 0 &&
             RESULT_FRAMING.test(written.slice(-content.length - 40));
-          if ((deltas && calls.ranPastCall()) || imagined) {
+          if ((deltas && !this.endpoint && calls.ranPastCall()) || imagined) {
             appendServerLog(
               "[SHIELD] the reply ran on into a result the model wrote itself: reply ended there"
             );
@@ -1773,7 +1788,9 @@ export class LlamaServerProvider {
     // A call the server ran on past its value goes into the history as the
     // calls recovered from it: the model copied the broken one next round
     const content =
-      this.nativeTools.length > 0 ? unswallowQwenCalls(reply) : reply;
+      this.nativeTools.length > 0 && !this.endpoint
+        ? unswallowQwenCalls(reply)
+        : reply;
     // Once, on SHIELD's own server: a reply with a call is the last one
     // again, word for word (a plain answer may well be: "Done."). Qwen3.8 IQ1_M at temperature 0.5 sent the same 435
     // characters and call four times, each after being told the call had

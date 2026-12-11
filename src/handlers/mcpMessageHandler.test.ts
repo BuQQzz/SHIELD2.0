@@ -354,6 +354,62 @@ describe("multi-round tool chaining", () => {
     expect(continueConversation).toHaveBeenCalledTimes(2);
   });
 
+  describe("an empty reply after the tool results", () => {
+    const assistantMessage: Message = {
+      id: "assistant-empty",
+      role: "assistant",
+      content: call("create_directory", '{"path":"C:/Users/me/Desktop/a"}'),
+      timestamp: new Date(),
+    };
+    const ran = () =>
+      vi.fn().mockResolvedValue({ success: true, data: { content: "ok" } });
+
+    it("is asked about once, and the answer carries on (2026-11-16)", async () => {
+      const addMessage = vi.fn();
+      const continueConversation = vi
+        .fn()
+        .mockResolvedValueOnce("\n\n")
+        .mockResolvedValueOnce(
+          call("create_directory", '{"path":"C:/Users/me/Desktop/b"}')
+        )
+        .mockResolvedValueOnce("Both folders are made.");
+
+      await processMCPToolCalls(assistantMessage, {
+        onToolCallDetected: ran(),
+        addMessage,
+        continueConversation,
+        retryEmptyReply: true,
+      });
+
+      expect(continueConversation).toHaveBeenCalledTimes(3);
+      expect(continueConversation.mock.calls[1]?.[0]).toMatch(/empty/i);
+      expect(addMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ resumable: true })
+      );
+    });
+
+    it("says so, with Continue, when it is empty again", async () => {
+      const addMessage = vi.fn();
+      const continueConversation = vi.fn().mockResolvedValue("");
+
+      await processMCPToolCalls(assistantMessage, {
+        onToolCallDetected: ran(),
+        addMessage,
+        continueConversation,
+        retryEmptyReply: true,
+      });
+
+      expect(continueConversation).toHaveBeenCalledTimes(2);
+      expect(addMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          role: "assistant",
+          resumable: true,
+          content: expect.stringContaining("empty reply"),
+        })
+      );
+    });
+  });
+
   it("stops at the round cap instead of looping forever", async () => {
     const assistantMessage: Message = {
       id: "assistant-loop",

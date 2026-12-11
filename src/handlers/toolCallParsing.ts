@@ -1257,6 +1257,19 @@ export function streamingToolCallPreview(content: string): {
   };
 }
 
+const CLOSING_TAG = "</tool_call>";
+
+function isJsonObject(text: string): boolean {
+  const json = text.trim();
+  if (!json.startsWith("{") || !json.endsWith("}")) return false;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return !!parsed && typeof parsed === "object" && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A finished reply whose last call ends right after its arguments' JSON,
  * with no `</arguments>` or `</tool_call>`: the call is closed. Ornith 1.5
@@ -1265,23 +1278,33 @@ export function streamingToolCallPreview(content: string): {
  * length limit, at 723 of its tokens, and the task failed (2026-11-13).
  * Only JSON that parses as a whole object counts, so a reply that really
  * stopped mid-arguments is still a cut-off call.
+ *
+ * The same when the reply stopped inside or right after the closing tags:
+ * `...}</arguments>\n</tool` (a hosted model through Experiential, 2026-11-16,
+ * an update_plan whole but for `_call>`, read as cut off at the length limit).
  */
 export function closeFinishedCall(content: string): string {
   const open = content.lastIndexOf("<arguments>");
   if (open === -1 || content.lastIndexOf("<tool_call>") > open) return content;
   const body = content.slice(open + "<arguments>".length);
-  if (/<\/arguments>|<\/tool_call>/.test(body)) return content;
-  const json = body.trim();
-  if (!json.startsWith("{") || !json.endsWith("}")) return content;
-  try {
-    const parsed: unknown = JSON.parse(json);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return content;
+
+  const end = body.indexOf("</arguments>");
+  if (end !== -1) {
+    // Whole arguments, then nothing or the start of `</tool_call>`: close it
+    const rest = body.slice(end + "</arguments>".length).trim();
+    if (
+      rest !== CLOSING_TAG &&
+      CLOSING_TAG.startsWith(rest) &&
+      isJsonObject(body.slice(0, end))
+    ) {
+      const through = open + "<arguments>".length + end + "</arguments>".length;
+      return `${content.slice(0, through)}\n${CLOSING_TAG}`;
     }
-  } catch {
     return content;
   }
-  return `${content.trimEnd()}</arguments>\n</tool_call>`;
+  if (body.includes(CLOSING_TAG)) return content;
+  if (!isJsonObject(body)) return content;
+  return `${content.trimEnd()}</arguments>\n${CLOSING_TAG}`;
 }
 
 /**

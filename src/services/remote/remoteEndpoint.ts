@@ -45,6 +45,13 @@ export interface RemoteEndpoint {
    * is sent as the least effort instead (thinksAnyway).
    */
   thinksAnyway?: boolean;
+  /**
+   * Whether the provider says this model takes tool definitions. Unset:
+   * it did not say, and the tools are sent (usesNativeToolCalling). False:
+   * its provider listed what the model takes without tools, so they are
+   * left out and the model writes calls as text (2026-11-16).
+   */
+  tools?: boolean;
 }
 
 /**
@@ -225,6 +232,12 @@ export function adaptRequestBody(
     } else if (typeof body.reasoning_effort === "string") {
       adapted.reasoning = { effort: body.reasoning_effort };
     }
+  }
+  // A model whose provider said it takes no tool definitions: another
+  // field it does not know may get the request refused
+  if (endpoint.tools === false) {
+    delete adapted.tools;
+    delete adapted.tool_choice;
   }
   // The OpenRouter-compatible field the gateway reads: serve this request
   // only through providers that keep no copy of it

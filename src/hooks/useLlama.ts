@@ -73,6 +73,8 @@ export interface ModelInfo {
   name: string;
   uri: string;
   contextSize?: number;
+  /** A hosted model whose provider takes tool definitions for it */
+  nativeToolCalls?: boolean;
 }
 
 /** A load held back because the model needs more memory than is free */
@@ -123,8 +125,8 @@ async function findLoadedModel(): Promise<ModelInfo | null> {
       window.llama.getModelInfo(),
     ]);
     if (!loaded.loaded || !info.info) return null;
-    const { id, name, uri, contextSize } = info.info;
-    return { id, name, uri, contextSize };
+    const { id, name, uri, contextSize, nativeToolCalls } = info.info;
+    return { id, name, uri, contextSize, nativeToolCalls };
   } catch (err) {
     console.warn("[useLlama] Could not ask which model is loaded:", err);
     return null;
@@ -204,7 +206,15 @@ export function useLlama() {
           setMemoryPrompt({ model, check: result.memory });
         } else if (result.success) {
           setIsModelLoaded(true);
-          setCurrentModel(model);
+          // Whether a hosted model takes tool definitions is known only
+          // once the main process has attached to it
+          const attached = isRemoteModelId(model.id)
+            ? await window.llama.getModelInfo().catch(() => null)
+            : null;
+          setCurrentModel({
+            ...model,
+            nativeToolCalls: attached?.info?.nativeToolCalls,
+          });
           void useGenerationStore.getState().refreshContext();
           if (result.warning) {
             setWarning(result.warning);

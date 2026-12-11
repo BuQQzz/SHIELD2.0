@@ -125,6 +125,8 @@ export interface CatalogContext {
    * window that counts the reply inside it is not what can be sent.
    */
   usable: number;
+  /** The catalog lists tool definitions among what the model accepts */
+  tools?: boolean;
 }
 
 const positive = (value: unknown): number | undefined =>
@@ -140,12 +142,21 @@ export function parseCatalogModel(body: unknown): CatalogContext | undefined {
   const usable = maxInputTokens ?? contextWindow;
   if (!usable) return undefined;
   const pricing = parseCatalogPricing(body);
+  const params = entry.supported_params;
+  // An object of flags ({"tools": true}) or a list of names (["tools"]);
+  // unset when the provider does not say
+  const tools: boolean | undefined = Array.isArray(params)
+    ? params.includes("tools")
+    : params && typeof params === "object"
+      ? (params as Record<string, unknown>).tools === true
+      : undefined;
   return {
     contextWindow,
     maxInputTokens,
     maxOutputTokens: positive(entry.max_output_tokens),
     usable,
     ...(pricing ? { pricing } : {}),
+    ...(tools !== undefined ? { tools } : {}),
   };
 }
 
