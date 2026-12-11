@@ -41,11 +41,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -131,6 +128,7 @@ import kotlinx.coroutines.launch
  * conversation. The drawer holds the chat list.
  */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun HomeScreen(vm: ShieldViewModel) {
     val conn by vm.conn.collectAsState()
     val chat by vm.chat.collectAsState()
@@ -148,6 +146,7 @@ fun HomeScreen(vm: ShieldViewModel) {
     LaunchedEffect(drawer.currentValue) {
         if (drawer.currentValue == DrawerValue.Open) vm.refreshChats()
     }
+    val springs = rememberKeyboardSprings()
 
     Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
@@ -206,6 +205,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                         hosts = { HostPicker(conn, pairing, onRetry = vm::reconnect) },
                         newChat = !chat.busy,
                         onNewChat = vm::newChat,
+                        springs = springs,
                     )
                     // The greeting gives way to the conversation, and one chat to
                     // another, as a page turn. Keyed on the chat view, which only
@@ -290,6 +290,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                         },
                         onStop = vm::stop,
                         onNewChat = vm::newChat,
+                        springs = springs,
                         mode =chat.mode ?: settings.values?.permissionMode,
                         modeEnabled = conn is ConnState.Connected && settings.values != null,
                         onMode = vm::setChatMode,
@@ -324,7 +325,6 @@ fun HomeScreen(vm: ShieldViewModel) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TopBar(
     title: @Composable () -> Unit,
@@ -332,6 +332,7 @@ private fun TopBar(
     hosts: @Composable () -> Unit,
     newChat: Boolean,
     onNewChat: () -> Unit,
+    springs: KeyboardSprings,
 ) {
     val haptics = LocalHapticFeedback.current
     Row(
@@ -341,23 +342,29 @@ private fun TopBar(
         IconButton(onClick = onMenu) { Icon(Icons.Rounded.Menu, contentDescription = "Chats") }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { title() }
         // While typing, new chat moves up here from beside the message box:
-        // it pops in a little past its size, and shrinks away when the
-        // keyboard goes and the big button comes back
-        AnimatedVisibility(
-            WindowInsets.isImeVisible,
-            enter = expandHorizontally(spring(0.9f, 500f), expandFrom = Alignment.Start) +
-                scaleIn(spring(0.5f, 380f), initialScale = 0.3f) +
-                fadeIn(tween(160, delayMillis = 60)),
-            exit = shrinkHorizontally(tween(220), shrinkTowards = Alignment.Start) +
-                scaleOut(tween(180), targetScale = 0.3f) +
-                fadeOut(tween(120)),
+        // it opens a gap and pops in a little past its size, and shrinks away
+        // when the keyboard goes. Always composed and only drawn differently,
+        // so the first keyboard rise does no new work mid-animation.
+        Box(
+            Modifier
+                .layout { m, c ->
+                    val p = m.measure(c.copy(minWidth = 0))
+                    val w = (p.width * springs.across.value.coerceIn(0f, 1f)).roundToInt()
+                    layout(w, p.height) { p.place(0, 0) }
+                }
+                .graphicsLayer {
+                    val k = springs.pop.value
+                    scaleX = 0.3f + 0.7f * k
+                    scaleY = 0.3f + 0.7f * k
+                    alpha = ((springs.across.value - 0.2f) / 0.6f).coerceIn(0f, 1f)
+                },
         ) {
             IconButton(
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                     onNewChat()
                 },
-                enabled = newChat,
+                enabled = newChat && springs.keyboard,
             ) { Icon(Icons.Rounded.Edit, contentDescription = "New chat") }
         }
         hosts()
@@ -431,6 +438,35 @@ private fun Suggestions(onPick: (String) -> Unit) {
     }
 }
 
+/**
+ * The keyboard's two springs, shared by the message box and the top bar's new
+ * chat button so they move as one. Like Gemini: width and height ride
+ * different springs, slightly out of phase, so the pill wobbles like a drop
+ * as it settles; [pop] overshoots for the top button.
+ */
+class KeyboardSprings(
+    val keyboard: Boolean,
+    val across: Animatable<Float, *>,
+    val down: Animatable<Float, *>,
+    val pop: Animatable<Float, *>,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun rememberKeyboardSprings(): KeyboardSprings {
+    val keyboard = WindowInsets.isImeVisible
+    val across = remember { Animatable(if (keyboard) 1f else 0f) }
+    val down = remember { Animatable(if (keyboard) 1f else 0f) }
+    val pop = remember { Animatable(if (keyboard) 1f else 0f) }
+    LaunchedEffect(keyboard) {
+        val to = if (keyboard) 1f else 0f
+        launch { across.animateTo(to, glassSpring(15f, 0.45f)) }
+        launch { pop.animateTo(to, if (keyboard) spring(0.5f, 380f) else tween(180)) }
+        down.animateTo(to, glassSpring(11f, 0.4f))
+    }
+    return KeyboardSprings(keyboard, across, down, pop)
+}
+
 /** The pill drawn inside the composer's fixed box: [start] and [end] in from its ends, [top] down from its top. */
 private class PillShape(private val start: Float, private val end: Float, private val top: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
@@ -449,6 +485,7 @@ private fun Composer(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onNewChat: () -> Unit,
+    springs: KeyboardSprings,
     mode: PermissionMode?,
     modeEnabled: Boolean,
     onMode: (PermissionMode) -> Unit,
@@ -463,14 +500,9 @@ private fun Composer(
     // frame (resizing the box made the keyboard slide choppy). Width and
     // height ride different springs, slightly out of phase, so the pill
     // wobbles like a drop as it settles.
-    val keyboard = WindowInsets.isImeVisible
-    val across = remember { Animatable(if (keyboard) 1f else 0f) }
-    val down = remember { Animatable(if (keyboard) 1f else 0f) }
-    LaunchedEffect(keyboard) {
-        val to = if (keyboard) 1f else 0f
-        launch { across.animateTo(to, glassSpring(15f, 0.45f)) }
-        down.animateTo(to, glassSpring(11f, 0.4f))
-    }
+    val keyboard = springs.keyboard
+    val across = springs.across
+    val down = springs.down
     // Rest: 60 dp tall, 14 dp in from the right, the new chat button on its
     // left. Keyboard: 50 dp tall, 6 dp in from both ends: the button shrinks
     // and fades where it is (it moves up to the top bar), and the pill's left
