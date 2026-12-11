@@ -49,10 +49,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     private val pairings = PairingRepository(app)
@@ -240,17 +242,39 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Buttons on the notifications, sent through this connection */
     private val actions = object : NotificationActions.Handler {
-        override fun reply(chatId: String, text: String): Boolean {
-            val c = _chat.value
-            if (c.chatId != chatId || c.busy || conn.value !is ConnState.Connected) return false
-            send(text)
-            notifier.repliedFromNotification(_chat.value)
-            return true
+        override suspend fun reply(chatId: String, text: String): Boolean {
+            if (_chat.value.chatId != chatId) return false
+            notifier.hold(true)
+            try {
+                // Not busy as well: a reply that finished offline lands on reconnect
+                if (!connected { !_chat.value.busy }) return false
+                if (_chat.value.chatId != chatId) return false
+                send(text)
+                if (!_chat.value.busy) return false // the send didn't go
+                notifier.repliedFromNotification(_chat.value)
+                return true
+            } finally {
+                notifier.hold(false)
+            }
         }
 
-        override fun approve(approvalId: String, allow: Boolean): Boolean {
-            if (_chat.value.approval?.approvalId != approvalId) return false
-            return connection.send(ApprovalAnswer(approvalId, if (allow) ApprovalDecision.AllowOnce else ApprovalDecision.Deny))
+        override suspend fun approve(approvalId: String, allow: Boolean): Boolean {
+            notifier.hold(true)
+            try {
+                if (!connected { true }) return false
+                if (_chat.value.approval?.approvalId != approvalId) return false
+                return connection.send(ApprovalAnswer(approvalId, if (allow) ApprovalDecision.AllowOnce else ApprovalDecision.Deny))
+            } finally {
+                notifier.hold(false)
+            }
+        }
+
+        /** Connected to the PC (reconnecting now if not) with [ready] true, within 20 s */
+        private suspend fun connected(ready: () -> Boolean): Boolean {
+            connection.reconnect()
+            return withTimeoutOrNull(20_000) {
+                combine(conn, _chat) { c, _ -> c is ConnState.Connected && ready() }.first { it }
+            } != null
         }
     }.also { NotificationActions.handler = it }
 

@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 class TurnNotifier(
     private val context: Context,
     scope: CoroutineScope,
-    chat: StateFlow<ChatState>,
+    private val chat: StateFlow<ChatState>,
 ) {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val foreground = MutableStateFlow(true)
@@ -61,6 +61,32 @@ class TurnNotifier(
         }
     }
 
+    @Volatile private var holding = false
+
+    /**
+     * Keeps SHIELD running while a notification button reconnects and
+     * sends ([on]), so Android doesn't freeze it halfway. Let go, it stops
+     * unless a reply is now running.
+     */
+    fun hold(on: Boolean) {
+        holding = on
+        if (on && !running) {
+            running = TurnService.start(
+                context,
+                Notification.Builder(context, CH_ONGOING)
+                    .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                    .setContentTitle("SHIELD")
+                    .setContentText("Sending…")
+                    .setOngoing(true)
+                    .setCategory(Notification.CATEGORY_PROGRESS)
+                    .build(),
+            )
+        } else if (!on && running && !chat.value.busy) {
+            running = false
+            TurnService.stop(context)
+        }
+    }
+
     /** From the activity: true between onStart and onStop */
     fun setForeground(on: Boolean) {
         foreground.value = on
@@ -77,7 +103,7 @@ class TurnNotifier(
         } else if (now.busy && running && (prev.approval == null) != (now.approval == null)) {
             manager.notify(ONGOING_ID, ongoing(now).also { TurnService.current = it })
         }
-        if (!now.busy && running) {
+        if (!now.busy && running && !holding) {
             running = false
             TurnService.stop(context)
         }
