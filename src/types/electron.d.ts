@@ -799,7 +799,11 @@ export interface PhoneGatewayInfo {
   port: number;
   error?: string;
   syncChats: boolean;
-  addresses: { address: string; interface: string; kind: "lan" | "tailscale" }[];
+  addresses: {
+    address: string;
+    interface: string;
+    kind: "lan" | "tailscale";
+  }[];
   devices: {
     id: string;
     name: string;
@@ -810,7 +814,13 @@ export interface PhoneGatewayInfo {
     via?: "lan" | "tailscale";
   }[];
   /** Whether a phone can reach this PC away from home */
-  tailscale: "missing" | "running" | "starting" | "not-started" | "stopped" | "needs-login";
+  tailscale:
+    | "missing"
+    | "running"
+    | "starting"
+    | "not-started"
+    | "stopped"
+    | "needs-login";
 }
 
 export interface PhonePairing {
@@ -827,14 +837,19 @@ export interface PhoneAPI {
   info: () => Promise<PhoneGatewayInfo>;
   setEnabled: (enabled: boolean) => Promise<PhoneGatewayInfo>;
   setSyncChats: (syncChats: boolean) => Promise<PhoneGatewayInfo>;
-  createPairing: (address?: string) => Promise<PhonePairing | { error: string }>;
+  createPairing: (
+    address?: string
+  ) => Promise<PhonePairing | { error: string }>;
   revoke: (deviceId: string) => Promise<PhoneGatewayInfo>;
   /** Open or reconnect Tailscale */
   startTailscale: () => Promise<PhoneGatewayInfo>;
   /** The bridge is listening (true) or gone (false) */
   ready: (ready: boolean) => void;
   /** A frame for one phone connection, or every phone without one */
-  send: (frame: import("../../electron/gateway/protocol").PcFrame, connectionId?: string) => void;
+  send: (
+    frame: import("../../electron/gateway/protocol").PcFrame,
+    connectionId?: string
+  ) => void;
   /** The model, permission mode and running turn, for welcome frames */
   setState: (state: {
     model?: import("../../electron/gateway/protocol").ModelState;
@@ -842,7 +857,10 @@ export interface PhoneAPI {
     activeTurn?: { chatId: string; turnId: string } | null;
   }) => void;
   onRequest: (
-    callback: (frame: import("../../electron/gateway/protocol").PhoneFrame, connectionId: string) => void
+    callback: (
+      frame: import("../../electron/gateway/protocol").PhoneFrame,
+      connectionId: string
+    ) => void
   ) => () => void;
 }
 

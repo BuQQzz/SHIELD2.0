@@ -12,7 +12,8 @@ function tmpFile(): string {
   return path.join(dir, "phone-gateway.json");
 }
 afterEach(() => {
-  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0))
+    fs.rmSync(d, { recursive: true, force: true });
 });
 
 describe("PairingStore", () => {
@@ -28,7 +29,9 @@ describe("PairingStore", () => {
     // Only a hash is stored
     expect(fs.readFileSync(file, "utf8")).not.toContain(token);
     // And it survives a restart
-    expect(new PairingStore(file).authenticate(token, "x")?.id).toBe(device?.id);
+    expect(new PairingStore(file).authenticate(token, "x")?.id).toBe(
+      device?.id
+    );
   });
 
   it("refuses unknown and expired tokens", () => {
@@ -50,32 +53,96 @@ describe("PairingStore", () => {
 
   it("starts off, on the default port, with chat sync on", () => {
     const c = new PairingStore(tmpFile()).get();
-    expect(c).toMatchObject({ enabled: false, port: 8765, syncChats: true, devices: [] });
+    expect(c).toMatchObject({
+      enabled: false,
+      port: 8765,
+      syncChats: true,
+      devices: [],
+    });
   });
 });
 
 describe("network", () => {
   it("answers only home, Tailscale and local addresses", () => {
-    for (const a of ["192.168.1.20", "10.0.0.5", "172.20.1.1", "100.101.102.103", "127.0.0.1", "::1", "::ffff:192.168.1.9", "fd7a:115c:a1e0::1"]) {
+    for (const a of [
+      "192.168.1.20",
+      "10.0.0.5",
+      "172.20.1.1",
+      "100.101.102.103",
+      "127.0.0.1",
+      "::1",
+      "::ffff:192.168.1.9",
+      "fd7a:115c:a1e0::1",
+    ]) {
       expect(isAllowedRemote(a), a).toBe(true);
     }
-    for (const a of ["8.8.8.8", "100.128.0.1", "172.32.0.1", "2001:4860::1", undefined]) {
+    for (const a of [
+      "8.8.8.8",
+      "100.128.0.1",
+      "172.32.0.1",
+      "2001:4860::1",
+      undefined,
+    ]) {
       expect(isAllowedRemote(a), String(a)).toBe(false);
     }
   });
 
   const ifaces = {
-    "Wi-Fi": [{ address: "192.168.1.20", family: "IPv4", internal: false, mac: "aa:bb:cc:00:00:01", netmask: "", cidr: null }],
-    Ethernet: [{ address: "192.168.1.21", family: "IPv4", internal: false, mac: "aa:bb:cc:00:00:02", netmask: "", cidr: null }],
-    Tailscale: [{ address: "100.90.1.2", family: "IPv4", internal: false, mac: "00:00:00:00:00:00", netmask: "", cidr: null }],
-    "vEthernet (WSL)": [{ address: "172.25.0.1", family: "IPv4", internal: false, mac: "aa:bb:cc:00:00:03", netmask: "", cidr: null }],
+    "Wi-Fi": [
+      {
+        address: "192.168.1.20",
+        family: "IPv4",
+        internal: false,
+        mac: "aa:bb:cc:00:00:01",
+        netmask: "",
+        cidr: null,
+      },
+    ],
+    Ethernet: [
+      {
+        address: "192.168.1.21",
+        family: "IPv4",
+        internal: false,
+        mac: "aa:bb:cc:00:00:02",
+        netmask: "",
+        cidr: null,
+      },
+    ],
+    Tailscale: [
+      {
+        address: "100.90.1.2",
+        family: "IPv4",
+        internal: false,
+        mac: "00:00:00:00:00:00",
+        netmask: "",
+        cidr: null,
+      },
+    ],
+    "vEthernet (WSL)": [
+      {
+        address: "172.25.0.1",
+        family: "IPv4",
+        internal: false,
+        mac: "aa:bb:cc:00:00:03",
+        netmask: "",
+        cidr: null,
+      },
+    ],
   } as unknown as ReturnType<typeof os.networkInterfaces>;
 
   it("lists home addresses first, then virtual adapters and Tailscale", () => {
-    expect(localAddresses(ifaces).map((a) => a.address)).toEqual(["192.168.1.20", "192.168.1.21", "172.25.0.1", "100.90.1.2"]);
+    expect(localAddresses(ifaces).map((a) => a.address)).toEqual([
+      "192.168.1.20",
+      "192.168.1.21",
+      "172.25.0.1",
+      "100.90.1.2",
+    ]);
   });
 
   it("offers wired MACs first for Wake-on-LAN, no virtual ones", () => {
-    expect(wakeMacs(ifaces)).toEqual(["AA:BB:CC:00:00:02", "AA:BB:CC:00:00:01"]);
+    expect(wakeMacs(ifaces)).toEqual([
+      "AA:BB:CC:00:00:02",
+      "AA:BB:CC:00:00:01",
+    ]);
   });
 });

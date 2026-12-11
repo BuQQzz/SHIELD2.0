@@ -631,11 +631,17 @@ function App() {
   const phoneModels = useMemo(() => {
     const local = installedModels
       .filter((m) => isRuntimeAvailable(m))
-      .map((m) => ({ id: m.id, name: m.displayName, sizeBytes: parseModelSize(m.size) }));
+      .map((m) => ({
+        id: m.id,
+        name: m.displayName,
+        sizeBytes: parseModelSize(m.size),
+      }));
     if (currentModel && !local.some((m) => m.id === currentModel.id)) {
       local.unshift({
         id: currentModel.id,
-        name: modelOptions.find((m) => m.id === currentModel.id)?.displayName ?? currentModel.name,
+        name:
+          modelOptions.find((m) => m.id === currentModel.id)?.displayName ??
+          currentModel.name,
         sizeBytes: undefined,
         ...(isRemoteModelId(currentModel.id) ? { remote: true } : {}),
       });
@@ -664,7 +670,9 @@ function App() {
       ? {
           id: currentModel.id,
           // The name the desktop's picker shows, not the file's
-          name: modelOptions.find((m) => m.id === currentModel.id)?.displayName ?? currentModel.name,
+          name:
+            modelOptions.find((m) => m.id === currentModel.id)?.displayName ??
+            currentModel.name,
           remote: isRemoteModelId(currentModel.id),
         }
       : null,

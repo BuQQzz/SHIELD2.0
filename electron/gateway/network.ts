@@ -46,7 +46,9 @@ export interface LocalAddress {
 type Interfaces = ReturnType<typeof os.networkInterfaces>;
 
 /** IPv4 addresses a phone can reach this PC on, Wi-Fi/Ethernet first */
-export function localAddresses(interfaces: Interfaces = os.networkInterfaces()): LocalAddress[] {
+export function localAddresses(
+  interfaces: Interfaces = os.networkInterfaces()
+): LocalAddress[] {
   const found: LocalAddress[] = [];
   for (const [name, entries] of Object.entries(interfaces)) {
     for (const e of entries ?? []) {
@@ -54,11 +56,18 @@ export function localAddresses(interfaces: Interfaces = os.networkInterfaces()):
       const p = ipv4Parts(e.address);
       if (!p || !isAllowedRemote(e.address) || p[0] === 169) continue;
       const tailscale = p[0] === 100 || /tailscale/i.test(name);
-      found.push({ address: e.address, interface: name, kind: tailscale ? "tailscale" : "lan" });
+      found.push({
+        address: e.address,
+        interface: name,
+        kind: tailscale ? "tailscale" : "lan",
+      });
     }
   }
   const rank = (a: LocalAddress) =>
-    (a.kind === "tailscale" ? 10 : 0) + (/vEthernet|WSL|Hyper-V|VMware|VirtualBox|docker/i.test(a.interface) ? 5 : 0);
+    (a.kind === "tailscale" ? 10 : 0) +
+    (/vEthernet|WSL|Hyper-V|VMware|VirtualBox|docker/i.test(a.interface)
+      ? 5
+      : 0);
   return found.sort((x, y) => rank(x) - rank(y));
 }
 
@@ -66,19 +75,39 @@ export function localAddresses(interfaces: Interfaces = os.networkInterfaces()):
  * MAC addresses for Wake-on-LAN, wired first. Only adapters with a home
  * network address count; virtual and Tailscale adapters can't wake the PC.
  */
-export function wakeMacs(interfaces: Interfaces = os.networkInterfaces()): string[] {
+export function wakeMacs(
+  interfaces: Interfaces = os.networkInterfaces()
+): string[] {
   const macs: { mac: string; wired: boolean }[] = [];
   for (const [name, entries] of Object.entries(interfaces)) {
-    if (/vEthernet|WSL|Hyper-V|VMware|VirtualBox|docker|tailscale|loopback/i.test(name)) continue;
+    if (
+      /vEthernet|WSL|Hyper-V|VMware|VirtualBox|docker|tailscale|loopback/i.test(
+        name
+      )
+    )
+      continue;
     for (const e of entries ?? []) {
-      if (e.internal || e.family !== "IPv4" || !e.mac || e.mac === "00:00:00:00:00:00") continue;
+      if (
+        e.internal ||
+        e.family !== "IPv4" ||
+        !e.mac ||
+        e.mac === "00:00:00:00:00:00"
+      )
+        continue;
       const p = ipv4Parts(e.address);
       if (!p || p[0] === 100 || !isAllowedRemote(e.address)) continue;
       const mac = e.mac.toUpperCase();
       if (!macs.some((m) => m.mac === mac)) {
-        macs.push({ mac, wired: /ethernet|^eth|^en/i.test(name) && !/wi-?fi|wlan|wireless/i.test(name) });
+        macs.push({
+          mac,
+          wired:
+            /ethernet|^eth|^en/i.test(name) &&
+            !/wi-?fi|wlan|wireless/i.test(name),
+        });
       }
     }
   }
-  return macs.sort((a, b) => Number(b.wired) - Number(a.wired)).map((m) => m.mac);
+  return macs
+    .sort((a, b) => Number(b.wired) - Number(a.wired))
+    .map((m) => m.mac);
 }

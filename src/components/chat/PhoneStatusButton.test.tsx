@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { PhoneStatusButton } from "./PhoneStatusButton";
 import { PhoneSettings } from "@/components/settings/PhoneSettings";
 import type { PhoneGatewayInfo } from "@/types/electron";
@@ -25,7 +31,11 @@ function mockPhone(info: PhoneGatewayInfo, after?: PhoneGatewayInfo) {
 
 const open = async () => {
   const trigger = await screen.findByRole("button", { name: /phone/i });
-  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
+  fireEvent.pointerDown(trigger, {
+    button: 0,
+    ctrlKey: false,
+    pointerType: "mouse",
+  });
   return trigger;
 };
 
@@ -44,7 +54,15 @@ describe("PhoneStatusButton", () => {
   it("names the connected phone and how it's connected", async () => {
     mockPhone({
       ...base,
-      devices: [{ id: "a", name: "Pixel 9", pairedAt: "", connected: true, via: "tailscale" }],
+      devices: [
+        {
+          id: "a",
+          name: "Pixel 9",
+          pairedAt: "",
+          connected: true,
+          via: "tailscale",
+        },
+      ],
     });
     render(<PhoneStatusButton />);
     const trigger = await open();
@@ -53,12 +71,19 @@ describe("PhoneStatusButton", () => {
   });
 
   it("offers to start Tailscale when it isn't running, and shows the result", async () => {
-    const phone = mockPhone({ ...base, tailscale: "not-started" }, { ...base, tailscale: "running" });
+    const phone = mockPhone(
+      { ...base, tailscale: "not-started" },
+      { ...base, tailscale: "running" }
+    );
     render(<PhoneStatusButton onOpenSettings={vi.fn()} />);
     const trigger = await open();
-    expect(trigger.getAttribute("aria-label")).toBe("Phone: Tailscale isn't connected");
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "Phone: Tailscale isn't connected"
+    );
     expect(await screen.findByText(/only connect on home Wi-Fi/)).toBeTruthy();
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start Tailscale" })));
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Start Tailscale" }))
+    );
     expect(phone.startTailscale).toHaveBeenCalledOnce();
     expect(await screen.findByText(/Tailscale is connected/)).toBeTruthy();
   });

@@ -39,6 +39,9 @@ export function tailscaleNote(state: TailscaleState): TailscaleNote | null {
         problem: true,
       };
     case "missing":
-      return { text: "Install Tailscale on this PC and your phone to use SHIELD away from home.", problem: false };
+      return {
+        text: "Install Tailscale on this PC and your phone to use SHIELD away from home.",
+        problem: false,
+      };
   }
 }

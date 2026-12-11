@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TailscaleWatcher, toState, type TailscalePaths } from "./tailscale";
 
-const paths: TailscalePaths = { cli: "tailscale.exe", tray: "tailscale-ipn.exe" };
+const paths: TailscalePaths = {
+  cli: "tailscale.exe",
+  tray: "tailscale-ipn.exe",
+};
 const status = (state: string) => JSON.stringify({ BackendState: state });
 
 afterEach(() => vi.useRealTimers());
@@ -28,7 +31,10 @@ describe("TailscaleWatcher", () => {
   });
 
   it("reads the state, and treats an unanswering service as not started", async () => {
-    const run = vi.fn().mockResolvedValueOnce(status("Running")).mockRejectedValueOnce(new Error("no service"));
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce(status("Running"))
+      .mockRejectedValueOnce(new Error("no service"));
     const w = new TailscaleWatcher({ paths, run });
     expect((await w.check()).state).toBe("running");
     expect((await w.check()).state).toBe("not-started");
@@ -36,9 +42,19 @@ describe("TailscaleWatcher", () => {
 
   it("opens the tray app by itself once when idle, never when turned off or signed out", async () => {
     vi.useFakeTimers();
-    for (const [state, opens] of [["NoState", 1], ["Stopped", 0], ["NeedsLogin", 0], ["Running", 0]] as const) {
+    for (const [state, opens] of [
+      ["NoState", 1],
+      ["Stopped", 0],
+      ["NeedsLogin", 0],
+      ["Running", 0],
+    ] as const) {
       const open = vi.fn();
-      const w = new TailscaleWatcher({ paths, run: vi.fn().mockResolvedValue(status(state)), open, intervalMs: 1000 });
+      const w = new TailscaleWatcher({
+        paths,
+        run: vi.fn().mockResolvedValue(status(state)),
+        open,
+        intervalMs: 1000,
+      });
       w.watch();
       await vi.advanceTimersByTimeAsync(12_000);
       w.unwatch();
@@ -48,7 +64,11 @@ describe("TailscaleWatcher", () => {
 
   it("reconnects a turned-off Tailscale with `tailscale up` on request", async () => {
     vi.useFakeTimers();
-    const run = vi.fn(async (_f: string, args: string[]) => (args[0] === "up" ? "" : status(run.mock.calls.length > 2 ? "Running" : "Stopped")));
+    const run = vi.fn(async (_f: string, args: string[]) =>
+      args[0] === "up"
+        ? ""
+        : status(run.mock.calls.length > 2 ? "Running" : "Stopped")
+    );
     const open = vi.fn();
     const w = new TailscaleWatcher({ paths, run, open });
     const done = w.start();
@@ -62,7 +82,11 @@ describe("TailscaleWatcher", () => {
     vi.useFakeTimers();
     for (const state of ["NoState", "NeedsLogin"]) {
       const open = vi.fn();
-      const w = new TailscaleWatcher({ paths, run: vi.fn().mockResolvedValue(status(state)), open });
+      const w = new TailscaleWatcher({
+        paths,
+        run: vi.fn().mockResolvedValue(status(state)),
+        open,
+      });
       const done = w.start();
       await vi.advanceTimersByTimeAsync(10_000);
       await done;
@@ -72,11 +96,18 @@ describe("TailscaleWatcher", () => {
 
   it("reports changes", async () => {
     const onChange = vi.fn();
-    const run = vi.fn().mockResolvedValueOnce(status("Running")).mockResolvedValueOnce(status("Running")).mockResolvedValueOnce(status("Stopped"));
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce(status("Running"))
+      .mockResolvedValueOnce(status("Running"))
+      .mockResolvedValueOnce(status("Stopped"));
     const w = new TailscaleWatcher({ paths, run, onChange });
     await w.check();
     await w.check();
     await w.check();
-    expect(onChange.mock.calls.map((c) => c[0].state)).toEqual(["running", "stopped"]);
+    expect(onChange.mock.calls.map((c) => c[0].state)).toEqual([
+      "running",
+      "stopped",
+    ]);
   });
 });

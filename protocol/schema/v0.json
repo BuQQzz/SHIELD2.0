@@ -71,9 +71,16 @@
         "title": { "type": "string" },
         "updatedAt": { "$ref": "#/$defs/timestamp" },
         "origin": { "$ref": "#/$defs/chatOrigin" },
-        "preview": { "type": "string", "maxLength": 200, "description": "Start of the last reply, for the chat list." },
+        "preview": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Start of the last reply, for the chat list."
+        },
         "pinned": { "type": "boolean" },
-        "permissionMode": { "$ref": "#/$defs/permissionMode", "description": "This chat's mode. Absent: the chat predates per-chat modes and uses settings.permissionMode." }
+        "permissionMode": {
+          "$ref": "#/$defs/permissionMode",
+          "description": "This chat's mode. Absent: the chat predates per-chat modes and uses settings.permissionMode."
+        }
       }
     },
     "toolState": {
@@ -85,12 +92,24 @@
       "additionalProperties": false,
       "properties": {
         "toolCallId": { "$ref": "#/$defs/id" },
-        "name": { "type": "string", "description": "The tool's name as the model called it, e.g. list_directory." },
-        "label": { "type": "string", "description": "Plain words for the live label, e.g. Measuring D:\\AIMODELS." },
+        "name": {
+          "type": "string",
+          "description": "The tool's name as the model called it, e.g. list_directory."
+        },
+        "label": {
+          "type": "string",
+          "description": "Plain words for the live label, e.g. Measuring D:\\AIMODELS."
+        },
         "state": { "$ref": "#/$defs/toolState" },
-        "summary": { "type": "string", "description": "One-line result, shown under the step when expanded." },
+        "summary": {
+          "type": "string",
+          "description": "One-line result, shown under the step when expanded."
+        },
         "durationMs": { "type": "integer", "minimum": 0 },
-        "output": { "type": "string", "description": "Raw output, possibly truncated; shown behind Show output." },
+        "output": {
+          "type": "string",
+          "description": "Raw output, possibly truncated; shown behind Show output."
+        },
         "outputTruncated": { "type": "boolean" }
       }
     },
@@ -103,7 +122,10 @@
         "role": { "enum": ["user", "assistant"] },
         "text": { "type": "string" },
         "createdAt": { "$ref": "#/$defs/timestamp" },
-        "tools": { "type": "array", "items": { "$ref": "#/$defs/toolSummary" } },
+        "tools": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/toolSummary" }
+        },
         "stats": { "$ref": "#/$defs/stats" }
       }
     },
@@ -112,7 +134,11 @@
       "required": ["tokens"],
       "additionalProperties": false,
       "properties": {
-        "tokens": { "type": "integer", "minimum": 0, "description": "Tokens generated so far in this reply." },
+        "tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Tokens generated so far in this reply."
+        },
         "tokensPerSecond": { "type": "number", "minimum": 0 }
       }
     },
@@ -123,17 +149,29 @@
       "properties": {
         "id": { "$ref": "#/$defs/id" },
         "name": { "type": "string" },
-        "fitsInGpu": { "type": "boolean", "description": "False when the model spills into system RAM and runs slower." },
+        "fitsInGpu": {
+          "type": "boolean",
+          "description": "False when the model spills into system RAM and runs slower."
+        },
         "sizeBytes": { "type": "integer", "minimum": 0 },
-        "remote": { "type": "boolean", "description": "A hosted model reached through a remote provider, not a local file." }
+        "remote": {
+          "type": "boolean",
+          "description": "A hosted model reached through a remote provider, not a local file."
+        }
       }
     },
     "settingsValues": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "syncChats": { "type": "boolean", "description": "On: phone and desktop share chats. Off: phone chats stay on the phone." },
-        "permissionMode": { "$ref": "#/$defs/permissionMode", "description": "The mode a new chat starts with." }
+        "syncChats": {
+          "type": "boolean",
+          "description": "On: phone and desktop share chats. Off: phone chats stay on the phone."
+        },
+        "permissionMode": {
+          "$ref": "#/$defs/permissionMode",
+          "description": "The mode a new chat starts with."
+        }
       }
     },
 
@@ -145,7 +183,11 @@
       "properties": {
         "type": { "const": "auth" },
         "keyId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
-        "nonce": { "type": "string", "pattern": "^[A-Za-z0-9_-]{22,128}$", "description": "Random, base64url, new for every connection." }
+        "nonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{22,128}$",
+          "description": "Random, base64url, new for every connection."
+        }
       }
     },
     "authProof": {
@@ -166,7 +208,11 @@
       "properties": {
         "type": { "const": "hello" },
         "protocol": { "const": 0 },
-        "token": { "type": "string", "minLength": 16, "description": "The pairing token from the QR code." },
+        "token": {
+          "type": "string",
+          "minLength": 16,
+          "description": "The pairing token from the QR code."
+        },
         "device": {
           "type": "object",
           "required": ["name"],
@@ -183,7 +229,10 @@
       "type": "object",
       "required": ["type"],
       "additionalProperties": false,
-      "properties": { "type": { "const": "ping" }, "requestId": { "$ref": "#/$defs/requestId" } }
+      "properties": {
+        "type": { "const": "ping" },
+        "requestId": { "$ref": "#/$defs/requestId" }
+      }
     },
     "chatsList": {
       "description": "Phone -> PC. Answered by chats.",
@@ -195,7 +244,10 @@
         "requestId": { "$ref": "#/$defs/requestId" },
         "cursor": { "type": "string" },
         "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
-        "query": { "type": "string", "description": "Search text; omit for recent chats." }
+        "query": {
+          "type": "string",
+          "description": "Search text; omit for recent chats."
+        }
       }
     },
     "chatGet": {
@@ -217,10 +269,19 @@
       "properties": {
         "type": { "const": "chat.send" },
         "requestId": { "$ref": "#/$defs/requestId" },
-        "chatId": { "$ref": "#/$defs/id", "description": "Omit to start a new chat." },
+        "chatId": {
+          "$ref": "#/$defs/id",
+          "description": "Omit to start a new chat."
+        },
         "text": { "type": "string", "minLength": 1, "maxLength": 100000 },
-        "clientMessageId": { "$ref": "#/$defs/id", "description": "Chosen by the phone so a resend after a reconnect is not run twice." },
-        "permissionMode": { "$ref": "#/$defs/permissionMode", "description": "The chat's mode, set before the turn runs. For a new chat, the one picked in its empty composer." }
+        "clientMessageId": {
+          "$ref": "#/$defs/id",
+          "description": "Chosen by the phone so a resend after a reconnect is not run twice."
+        },
+        "permissionMode": {
+          "$ref": "#/$defs/permissionMode",
+          "description": "The chat's mode, set before the turn runs. For a new chat, the one picked in its empty composer."
+        }
       }
     },
     "turnStop": {
@@ -228,7 +289,10 @@
       "type": "object",
       "required": ["type", "turnId"],
       "additionalProperties": false,
-      "properties": { "type": { "const": "turn.stop" }, "turnId": { "$ref": "#/$defs/id" } }
+      "properties": {
+        "type": { "const": "turn.stop" },
+        "turnId": { "$ref": "#/$defs/id" }
+      }
     },
     "approvalAnswer": {
       "description": "Phone -> PC. Answers a turn.approval. There is no 'always allow' here: that changes the chat's permission mode, through chat.mode.set.",
@@ -246,7 +310,10 @@
       "type": "object",
       "required": ["type", "requestId"],
       "additionalProperties": false,
-      "properties": { "type": { "const": "model.list" }, "requestId": { "$ref": "#/$defs/requestId" } }
+      "properties": {
+        "type": { "const": "model.list" },
+        "requestId": { "$ref": "#/$defs/requestId" }
+      }
     },
     "modelLoad": {
       "description": "Phone -> PC. Sent only after the phone user confirmed the switch (the GPU is shared). Progress arrives as model.status.",
@@ -267,7 +334,11 @@
       "properties": {
         "type": { "const": "settings.set" },
         "requestId": { "$ref": "#/$defs/requestId" },
-        "values": { "type": "object", "$ref": "#/$defs/settingsValues", "minProperties": 1 }
+        "values": {
+          "type": "object",
+          "$ref": "#/$defs/settingsValues",
+          "minProperties": 1
+        }
       }
     },
     "chatModeSet": {
@@ -310,7 +381,10 @@
             "appVersion": { "type": "string" },
             "wakeMacs": {
               "type": "array",
-              "items": { "type": "string", "pattern": "^([0-9A-F]{2}:){5}[0-9A-F]{2}$" },
+              "items": {
+                "type": "string",
+                "pattern": "^([0-9A-F]{2}:){5}[0-9A-F]{2}$"
+              },
               "description": "MAC addresses for Wake-on-LAN, wired first."
             },
             "addresses": {
@@ -331,7 +405,10 @@
           "required": ["chatId", "turnId"],
           "additionalProperties": false,
           "description": "A turn still running from before a reconnect; fetch it with chat.get.",
-          "properties": { "chatId": { "$ref": "#/$defs/id" }, "turnId": { "$ref": "#/$defs/id" } }
+          "properties": {
+            "chatId": { "$ref": "#/$defs/id" },
+            "turnId": { "$ref": "#/$defs/id" }
+          }
         }
       }
     },
@@ -339,7 +416,10 @@
       "type": "object",
       "required": ["type"],
       "additionalProperties": false,
-      "properties": { "type": { "const": "pong" }, "requestId": { "$ref": "#/$defs/requestId" } }
+      "properties": {
+        "type": { "const": "pong" },
+        "requestId": { "$ref": "#/$defs/requestId" }
+      }
     },
     "error": {
       "description": "PC -> phone. A failed request, or a problem not tied to one.",
@@ -350,10 +430,22 @@
         "type": { "const": "error" },
         "requestId": { "$ref": "#/$defs/requestId" },
         "code": {
-          "enum": ["unauthorized", "bad_request", "unsupported_protocol", "not_found", "busy", "no_model", "desktop_window_closed", "internal"],
+          "enum": [
+            "unauthorized",
+            "bad_request",
+            "unsupported_protocol",
+            "not_found",
+            "busy",
+            "no_model",
+            "desktop_window_closed",
+            "internal"
+          ],
           "description": "busy: another turn holds the model. desktop_window_closed: the desktop window that runs turns is not open."
         },
-        "message": { "type": "string", "description": "Plain words, safe to show." }
+        "message": {
+          "type": "string",
+          "description": "Plain words, safe to show."
+        }
       }
     },
     "chats": {
@@ -363,7 +455,10 @@
       "properties": {
         "type": { "const": "chats" },
         "requestId": { "$ref": "#/$defs/requestId" },
-        "items": { "type": "array", "items": { "$ref": "#/$defs/chatSummary" } },
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/chatSummary" }
+        },
         "nextCursor": { "type": "string" }
       }
     },
@@ -380,12 +475,22 @@
     },
     "turnStarted": {
       "type": "object",
-      "required": ["type", "requestId", "chatId", "turnId", "userMessageId", "assistantMessageId"],
+      "required": [
+        "type",
+        "requestId",
+        "chatId",
+        "turnId",
+        "userMessageId",
+        "assistantMessageId"
+      ],
       "additionalProperties": false,
       "properties": {
         "type": { "const": "turn.started" },
         "requestId": { "$ref": "#/$defs/requestId" },
-        "chatId": { "$ref": "#/$defs/id", "description": "The new chat's id when chat.send had none." },
+        "chatId": {
+          "$ref": "#/$defs/id",
+          "description": "The new chat's id when chat.send had none."
+        },
         "turnId": { "$ref": "#/$defs/id" },
         "userMessageId": { "$ref": "#/$defs/id" },
         "assistantMessageId": { "$ref": "#/$defs/id" }
@@ -399,9 +504,16 @@
       "properties": {
         "type": { "const": "turn.token" },
         "turnId": { "$ref": "#/$defs/id" },
-        "seq": { "type": "integer", "minimum": 0, "description": "Increases by one per frame in a turn; a gap means a frame was lost." },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Increases by one per frame in a turn; a gap means a frame was lost."
+        },
         "text": { "type": "string" },
-        "reset": { "type": "boolean", "description": "True: text replaces the reply so far (the desktop rewrote it, e.g. stripped a tool call). Absent: append." }
+        "reset": {
+          "type": "boolean",
+          "description": "True: text replaces the reply so far (the desktop rewrote it, e.g. stripped a tool call). Absent: append."
+        }
       }
     },
     "turnTool": {
@@ -418,7 +530,15 @@
     "turnApproval": {
       "description": "PC -> phone. A tool call is waiting for approval. Whoever answers first, desktop or phone, wins; the other sees turn.approval.closed.",
       "type": "object",
-      "required": ["type", "turnId", "approvalId", "toolCallId", "kind", "title", "detail"],
+      "required": [
+        "type",
+        "turnId",
+        "approvalId",
+        "toolCallId",
+        "kind",
+        "title",
+        "detail"
+      ],
       "additionalProperties": false,
       "properties": {
         "type": { "const": "turn.approval" },
@@ -427,10 +547,23 @@
         "toolCallId": { "$ref": "#/$defs/id" },
         "kind": { "enum": ["command", "write", "edit", "delete", "other"] },
         "title": { "type": "string", "description": "e.g. Run this command?" },
-        "detail": { "type": "string", "description": "The command, or the path being changed." },
-        "reason": { "type": "string", "description": "The model's one-sentence reason." },
-        "warnings": { "type": "array", "items": { "type": "string" }, "description": "SHIELD's own warnings, e.g. Matches 14 files, can't be undone." },
-        "preview": { "type": "string", "description": "What a write or edit would put in the file." }
+        "detail": {
+          "type": "string",
+          "description": "The command, or the path being changed."
+        },
+        "reason": {
+          "type": "string",
+          "description": "The model's one-sentence reason."
+        },
+        "warnings": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "SHIELD's own warnings, e.g. Matches 14 files, can't be undone."
+        },
+        "preview": {
+          "type": "string",
+          "description": "What a write or edit would put in the file."
+        }
       }
     },
     "turnApprovalClosed": {
@@ -462,9 +595,15 @@
         "type": { "const": "turn.ended" },
         "turnId": { "$ref": "#/$defs/id" },
         "outcome": { "enum": ["done", "stopped", "failed"] },
-        "error": { "type": "string", "description": "Plain words when outcome is failed." },
+        "error": {
+          "type": "string",
+          "description": "Plain words when outcome is failed."
+        },
         "stats": { "$ref": "#/$defs/stats" },
-        "title": { "type": "string", "description": "The chat's title, when this turn named it." }
+        "title": {
+          "type": "string",
+          "description": "The chat's title, when this turn named it."
+        }
       }
     },
     "models": {
@@ -534,8 +673,16 @@
       "properties": {
         "type": { "const": "pair.code" },
         "requestId": { "$ref": "#/$defs/requestId" },
-        "uri": { "type": "string", "pattern": "^shield://pair\\?", "maxLength": 2048 },
-        "qr": { "type": "string", "pattern": "^data:image/png;base64,", "maxLength": 200000 },
+        "uri": {
+          "type": "string",
+          "pattern": "^shield://pair\\?",
+          "maxLength": 2048
+        },
+        "qr": {
+          "type": "string",
+          "pattern": "^data:image/png;base64,",
+          "maxLength": 200000
+        },
         "expiresAt": { "$ref": "#/$defs/timestamp" }
       }
     }

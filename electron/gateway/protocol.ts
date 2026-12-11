@@ -76,14 +76,21 @@ export type ErrorCode =
 // ── Phone → PC ──────────────────────────────────────────────────────────
 
 /** Asks the PC to prove it holds this phone's key before the token is sent */
-export interface Auth { type: "auth"; keyId: string; nonce: string }
+export interface Auth {
+  type: "auth";
+  keyId: string;
+  nonce: string;
+}
 export interface Hello {
   type: "hello";
   protocol: 0;
   token: string;
   device: { name: string; appVersion?: string };
 }
-export interface Ping { type: "ping"; requestId?: string }
+export interface Ping {
+  type: "ping";
+  requestId?: string;
+}
 export interface ChatsList {
   type: "chats.list";
   requestId: string;
@@ -91,7 +98,11 @@ export interface ChatsList {
   limit?: number;
   query?: string;
 }
-export interface ChatGet { type: "chat.get"; requestId: string; chatId: string }
+export interface ChatGet {
+  type: "chat.get";
+  requestId: string;
+  chatId: string;
+}
 export interface ChatSend {
   type: "chat.send";
   requestId: string;
@@ -103,19 +114,41 @@ export interface ChatSend {
   /** The chat's mode, set before the turn runs */
   permissionMode?: PermissionMode;
 }
-export interface TurnStop { type: "turn.stop"; turnId: string }
+export interface TurnStop {
+  type: "turn.stop";
+  turnId: string;
+}
 export interface ApprovalAnswer {
   type: "approval.answer";
   approvalId: string;
   decision: "allow_once" | "deny";
 }
-export interface ModelList { type: "model.list"; requestId: string }
-export interface ModelLoad { type: "model.load"; requestId: string; modelId: string }
-export interface SettingsSet { type: "settings.set"; requestId: string; values: SettingsValues }
+export interface ModelList {
+  type: "model.list";
+  requestId: string;
+}
+export interface ModelLoad {
+  type: "model.load";
+  requestId: string;
+  modelId: string;
+}
+export interface SettingsSet {
+  type: "settings.set";
+  requestId: string;
+  values: SettingsValues;
+}
 /** Changes one chat's mode; answered by chat.mode */
-export interface ChatModeSet { type: "chat.mode.set"; requestId: string; chatId: string; permissionMode: PermissionMode }
+export interface ChatModeSet {
+  type: "chat.mode.set";
+  requestId: string;
+  chatId: string;
+  permissionMode: PermissionMode;
+}
 /** A paired phone asks for a one-time code to pair another device; answered by pair.code */
-export interface PairInvite { type: "pair.invite"; requestId: string }
+export interface PairInvite {
+  type: "pair.invite";
+  requestId: string;
+}
 
 // ── PC → phone ──────────────────────────────────────────────────────────
 
@@ -144,11 +177,32 @@ export interface Welcome {
   model: ModelState;
   activeTurn?: { chatId: string; turnId: string };
 }
-export interface AuthProof { type: "auth.proof"; proof: string }
-export interface Pong { type: "pong"; requestId?: string }
-export interface ErrorFrame { type: "error"; requestId?: string; code: ErrorCode; message: string }
-export interface Chats { type: "chats"; requestId: string; items: ChatSummary[]; nextCursor?: string }
-export interface Chat { type: "chat"; requestId: string; chat: ChatSummary; messages: Message[] }
+export interface AuthProof {
+  type: "auth.proof";
+  proof: string;
+}
+export interface Pong {
+  type: "pong";
+  requestId?: string;
+}
+export interface ErrorFrame {
+  type: "error";
+  requestId?: string;
+  code: ErrorCode;
+  message: string;
+}
+export interface Chats {
+  type: "chats";
+  requestId: string;
+  items: ChatSummary[];
+  nextCursor?: string;
+}
+export interface Chat {
+  type: "chat";
+  requestId: string;
+  chat: ChatSummary;
+  messages: Message[];
+}
 export interface TurnStarted {
   type: "turn.started";
   requestId: string;
@@ -165,7 +219,11 @@ export interface TurnToken {
   /** True: text replaces the reply so far. Absent: append. */
   reset?: boolean;
 }
-export interface TurnTool { type: "turn.tool"; turnId: string; tool: ToolSummary }
+export interface TurnTool {
+  type: "turn.tool";
+  turnId: string;
+  tool: ToolSummary;
+}
 export interface TurnApproval {
   type: "turn.approval";
   turnId: string;
@@ -184,7 +242,11 @@ export interface TurnApprovalClosed {
   decision: "allow_once" | "deny" | "expired";
   by: "phone" | "desktop" | "system";
 }
-export interface TurnStats { type: "turn.stats"; turnId: string; stats: Stats }
+export interface TurnStats {
+  type: "turn.stats";
+  turnId: string;
+  stats: Stats;
+}
 export interface TurnEnded {
   type: "turn.ended";
   turnId: string;
@@ -193,12 +255,31 @@ export interface TurnEnded {
   stats?: Stats;
   title?: string;
 }
-export interface Models { type: "models"; requestId: string; items: ModelInfo[] }
-export interface Settings { type: "settings"; requestId?: string; values: SettingsValues }
+export interface Models {
+  type: "models";
+  requestId: string;
+  items: ModelInfo[];
+}
+export interface Settings {
+  type: "settings";
+  requestId?: string;
+  values: SettingsValues;
+}
 /** A chat's mode changed, on either device; to every client */
-export interface ChatMode { type: "chat.mode"; requestId?: string; chatId: string; permissionMode: PermissionMode }
+export interface ChatMode {
+  type: "chat.mode";
+  requestId?: string;
+  chatId: string;
+  permissionMode: PermissionMode;
+}
 /** A one-time pairing link and its QR code (PNG data URL), for another device */
-export interface PairCode { type: "pair.code"; requestId: string; uri: string; qr: string; expiresAt: string }
+export interface PairCode {
+  type: "pair.code";
+  requestId: string;
+  uri: string;
+  qr: string;
+  expiresAt: string;
+}
 
 export type PhoneFrame =
   | Auth
@@ -241,9 +322,35 @@ export type Frame = PhoneFrame | PcFrame;
 
 /** Every frame type, for exhaustiveness checks against the schema */
 export const FRAME_TYPES = [
-  "auth", "auth.proof", "hello", "ping", "pong", "chats.list", "chat.get", "chat.send", "turn.stop",
-  "approval.answer", "model.list", "model.load", "settings.set", "welcome",
-  "error", "chats", "chat", "turn.started", "turn.token", "turn.tool",
-  "turn.approval", "turn.approval.closed", "turn.stats", "turn.ended",
-  "models", "model.status", "settings", "chat.mode.set", "chat.mode", "pair.invite", "pair.code",
+  "auth",
+  "auth.proof",
+  "hello",
+  "ping",
+  "pong",
+  "chats.list",
+  "chat.get",
+  "chat.send",
+  "turn.stop",
+  "approval.answer",
+  "model.list",
+  "model.load",
+  "settings.set",
+  "welcome",
+  "error",
+  "chats",
+  "chat",
+  "turn.started",
+  "turn.token",
+  "turn.tool",
+  "turn.approval",
+  "turn.approval.closed",
+  "turn.stats",
+  "turn.ended",
+  "models",
+  "model.status",
+  "settings",
+  "chat.mode.set",
+  "chat.mode",
+  "pair.invite",
+  "pair.code",
 ] as const satisfies readonly Frame["type"][];

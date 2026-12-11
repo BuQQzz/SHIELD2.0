@@ -16,10 +16,17 @@ const api = {
 beforeEach(() => {
   for (const k of Object.keys(saved)) delete saved[k];
   vi.clearAllMocks();
-  (globalThis as unknown as { window: unknown }).window = { conversations: api };
-  useConversationStore.setState({ currentConversation: null, conversations: [] });
+  (globalThis as unknown as { window: unknown }).window = {
+    conversations: api,
+  };
+  useConversationStore.setState({
+    currentConversation: null,
+    conversations: [],
+  });
   const s = useSettingsStore.getState().settings;
-  useSettingsStore.setState({ settings: { ...s, mcp: { ...s.mcp, mode: "auto" } } });
+  useSettingsStore.setState({
+    settings: { ...s, mcp: { ...s.mcp, mode: "auto" } },
+  });
 });
 
 const chat = (id: string, messages = 0): Conversation => ({
@@ -38,12 +45,16 @@ const chat = (id: string, messages = 0): Conversation => ({
 describe("per-chat permission modes", () => {
   it("starts a new chat with the default from Settings", () => {
     useConversationStore.getState().createNewConversation("New Chat");
-    expect(useConversationStore.getState().currentConversation?.permissionMode).toBe("auto");
+    expect(
+      useConversationStore.getState().currentConversation?.permissionMode
+    ).toBe("auto");
   });
 
   it("changes the open chat in place and saves it once it has messages", async () => {
     useConversationStore.setState({ currentConversation: chat("c1", 1) });
-    expect(await useConversationStore.getState().setPermissionMode("c1", "plan")).toBe(true);
+    expect(
+      await useConversationStore.getState().setPermissionMode("c1", "plan")
+    ).toBe(true);
     const open = useConversationStore.getState().currentConversation!;
     expect(open.permissionMode).toBe("plan");
     // A mode change is not new activity: the chat keeps its place in the list
@@ -54,16 +65,24 @@ describe("per-chat permission modes", () => {
   it("doesn't save an empty chat", async () => {
     useConversationStore.setState({ currentConversation: chat("c1") });
     await useConversationStore.getState().setPermissionMode("c1", "readonly");
-    expect(useConversationStore.getState().currentConversation?.permissionMode).toBe("readonly");
+    expect(
+      useConversationStore.getState().currentConversation?.permissionMode
+    ).toBe("readonly");
     expect(api.save).not.toHaveBeenCalled();
   });
 
   it("changes a chat that isn't open on disk, and reports one that's gone", async () => {
     saved.c2 = chat("c2", 2);
     useConversationStore.setState({ currentConversation: chat("c1", 1) });
-    expect(await useConversationStore.getState().setPermissionMode("c2", "ask")).toBe(true);
+    expect(
+      await useConversationStore.getState().setPermissionMode("c2", "ask")
+    ).toBe(true);
     expect(saved.c2.permissionMode).toBe("ask");
-    expect(useConversationStore.getState().currentConversation?.permissionMode).toBeUndefined();
-    expect(await useConversationStore.getState().setPermissionMode("gone", "ask")).toBe(false);
+    expect(
+      useConversationStore.getState().currentConversation?.permissionMode
+    ).toBeUndefined();
+    expect(
+      await useConversationStore.getState().setPermissionMode("gone", "ask")
+    ).toBe(false);
   });
 });

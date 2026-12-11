@@ -6,13 +6,20 @@ import addFormats from "ajv-formats";
 import { FRAME_TYPES, type Frame } from "./protocol";
 
 const root = path.resolve(__dirname, "../../protocol");
-const read = (p: string) => JSON.parse(fs.readFileSync(path.join(root, p), "utf8"));
+const read = (p: string) =>
+  JSON.parse(fs.readFileSync(path.join(root, p), "utf8"));
 
 const schema = read("schema/v0.json");
 const valid: { name: string; message: Frame }[] = read("examples/valid.json");
-const invalid: { name: string; message: unknown }[] = read("examples/invalid.json");
+const invalid: { name: string; message: unknown }[] = read(
+  "examples/invalid.json"
+);
 
-const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false });
+const ajv = new Ajv2020({
+  allErrors: true,
+  strict: true,
+  strictRequired: false,
+});
 addFormats(ajv);
 const validate = ajv.compile(schema);
 
@@ -21,16 +28,27 @@ type Missing = Exclude<Frame["type"], (typeof FRAME_TYPES)[number]>;
 const allListed: Missing extends never ? true : false = true;
 
 describe("phone protocol v0", () => {
-  it.each(valid.map((e) => [e.name, e.message] as const))("accepts %s", (_name, message) => {
-    expect(validate(message), JSON.stringify(validate.errors)).toBe(true);
-  });
+  it.each(valid.map((e) => [e.name, e.message] as const))(
+    "accepts %s",
+    (_name, message) => {
+      expect(validate(message), JSON.stringify(validate.errors)).toBe(true);
+    }
+  );
 
-  it.each(invalid.map((e) => [e.name, e.message] as const))("rejects %s", (_name, message) => {
-    expect(validate(message)).toBe(false);
-  });
+  it.each(invalid.map((e) => [e.name, e.message] as const))(
+    "rejects %s",
+    (_name, message) => {
+      expect(validate(message)).toBe(false);
+    }
+  );
 
   it("lists the same frame types as the schema", () => {
-    const schemaTypes = Object.values(schema.$defs as Record<string, { properties?: { type?: { const?: string } } }>)
+    const schemaTypes = Object.values(
+      schema.$defs as Record<
+        string,
+        { properties?: { type?: { const?: string } } }
+      >
+    )
       .map((d) => d.properties?.type?.const)
       .filter((t): t is string => typeof t === "string");
     expect(allListed).toBe(true);

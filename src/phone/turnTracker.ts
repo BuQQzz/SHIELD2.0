@@ -11,8 +11,16 @@ import type {
   TurnApproval,
   TurnApprovalClosed,
 } from "../../electron/gateway/protocol";
-import { toolLabel, toolStepFromResult, toPhoneStats, type SavedMessage } from "./chatView";
-import { streamingToolCallPreview, stripToolCallMarkup } from "../handlers/toolCallParsing";
+import {
+  toolLabel,
+  toolStepFromResult,
+  toPhoneStats,
+  type SavedMessage,
+} from "./chatView";
+import {
+  streamingToolCallPreview,
+  stripToolCallMarkup,
+} from "../handlers/toolCallParsing";
 
 /** The parts of the desktop's pending approval the phone shows */
 export interface PendingApproval {
@@ -35,7 +43,8 @@ export interface TurnSnapshot {
 
 export function approvalKind(toolName: string): TurnApproval["kind"] {
   if (toolName === "run_command") return "command";
-  if (toolName === "write_file" || toolName === "create_directory") return "write";
+  if (toolName === "write_file" || toolName === "create_directory")
+    return "write";
   if (toolName === "edit_file" || toolName === "move_file") return "edit";
   if (/delete|trash|remove/.test(toolName)) return "delete";
   return "other";
@@ -68,8 +77,12 @@ export class TurnTracker {
   /** The running step shown on the phone, until its result arrives */
   private running: { id: string; key: string } | null = null;
   private runningCount = 0;
-  private approval: { id: string; key: string; decision?: TurnApprovalClosed["decision"]; by?: TurnApprovalClosed["by"] } | null =
-    null;
+  private approval: {
+    id: string;
+    key: string;
+    decision?: TurnApprovalClosed["decision"];
+    by?: TurnApprovalClosed["by"];
+  } | null = null;
   private approvalCount = 0;
 
   constructor(
@@ -82,7 +95,9 @@ export class TurnTracker {
   }
 
   /** The reply as the phone should show it so far */
-  static replyText(snapshot: Pick<TurnSnapshot, "messages" | "streaming">): string {
+  static replyText(
+    snapshot: Pick<TurnSnapshot, "messages" | "streaming">
+  ): string {
     // Call markup becomes tool steps, as on the desktop. While streaming,
     // an unfinished call is held back so the phone never shows `<tool_ca…`.
     const parts = snapshot.messages
@@ -111,9 +126,20 @@ export class TurnTracker {
     const text = this.latestText;
     if (text === this.sentText) return;
     if (text.startsWith(this.sentText)) {
-      this.emit({ type: "turn.token", turnId: this.turnId, seq: this.seq++, text: text.slice(this.sentText.length) });
+      this.emit({
+        type: "turn.token",
+        turnId: this.turnId,
+        seq: this.seq++,
+        text: text.slice(this.sentText.length),
+      });
     } else {
-      this.emit({ type: "turn.token", turnId: this.turnId, seq: this.seq++, text, reset: true });
+      this.emit({
+        type: "turn.token",
+        turnId: this.turnId,
+        seq: this.seq++,
+        text,
+        reset: true,
+      });
     }
     this.sentText = text;
   }
@@ -137,7 +163,12 @@ export class TurnTracker {
     if (key && key !== this.running?.key) {
       const id = `${this.turnId}-tool${++this.runningCount}`;
       this.running = { id, key };
-      this.emitTool({ toolCallId: id, name: r!.tool, label: toolLabel(r!.tool, r!.target, true), state: "running" });
+      this.emitTool({
+        toolCallId: id,
+        name: r!.tool,
+        label: toolLabel(r!.tool, r!.target, true),
+        state: "running",
+      });
     }
   }
 
@@ -150,8 +181,14 @@ export class TurnTracker {
     const id = `${this.turnId}-approval${++this.approvalCount}`;
     this.approval = { id, key };
     const kind = approvalKind(pending.toolName);
-    const detail = pending.command ?? pending.targetPath ?? pending.webTarget ?? pending.toolName;
-    const warnings = (pending.warnings ?? []).map((w) => w.text).filter(Boolean);
+    const detail =
+      pending.command ??
+      pending.targetPath ??
+      pending.webTarget ??
+      pending.toolName;
+    const warnings = (pending.warnings ?? [])
+      .map((w) => w.text)
+      .filter(Boolean);
     this.flushText();
     this.emit({
       type: "turn.approval",
@@ -163,7 +200,9 @@ export class TurnTracker {
       detail,
       ...(pending.commandReason ? { reason: pending.commandReason } : {}),
       ...(warnings.length ? { warnings } : {}),
-      ...(pending.proposed ? { preview: pending.proposed.slice(0, PREVIEW_MAX) } : {}),
+      ...(pending.proposed
+        ? { preview: pending.proposed.slice(0, PREVIEW_MAX) }
+        : {}),
     });
   }
 
@@ -188,7 +227,11 @@ export class TurnTracker {
   }
 
   /** The turn is over: last text, open prompt closed, then turn.ended */
-  end(snapshot: TurnSnapshot, outcome: "done" | "stopped" | "failed", extra: { error?: string; title?: string } = {}): void {
+  end(
+    snapshot: TurnSnapshot,
+    outcome: "done" | "stopped" | "failed",
+    extra: { error?: string; title?: string } = {}
+  ): void {
     const text = TurnTracker.replyText(snapshot);
     if (text !== this.latestText) {
       this.latestText = text;
@@ -204,10 +247,17 @@ export class TurnTracker {
       this.emit({
         type: "turn.tool",
         turnId: this.turnId,
-        tool: { toolCallId: r.id, name: tool, label: toolLabel(tool, target || undefined, false), state: outcome === "done" ? "done" : "failed" },
+        tool: {
+          toolCallId: r.id,
+          name: tool,
+          label: toolLabel(tool, target || undefined, false),
+          state: outcome === "done" ? "done" : "failed",
+        },
       });
     }
-    const lastReply = [...snapshot.messages].reverse().find((m) => m.role === "assistant" && !m.toolResult);
+    const lastReply = [...snapshot.messages]
+      .reverse()
+      .find((m) => m.role === "assistant" && !m.toolResult);
     const stats: Stats | undefined = toPhoneStats(lastReply?.stats);
     this.emit({
       type: "turn.ended",

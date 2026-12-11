@@ -56,12 +56,19 @@ function sameHash(a: string, b: string): boolean {
 
 /** Names a key without revealing it: what the phone sends in auth */
 export function keyId(tokenHash: string): string {
-  return crypto.createHash("sha256").update(`shield-key-id:${tokenHash}`).digest("hex").slice(0, 32);
+  return crypto
+    .createHash("sha256")
+    .update(`shield-key-id:${tokenHash}`)
+    .digest("hex")
+    .slice(0, 32);
 }
 
 /** Proves to a phone that this PC holds its key, for one nonce */
 export function pcProof(tokenHash: string, nonce: string): string {
-  return crypto.createHmac("sha256", Buffer.from(tokenHash, "hex")).update(`shield-pc-proof:${nonce}`).digest("hex");
+  return crypto
+    .createHmac("sha256", Buffer.from(tokenHash, "hex"))
+    .update(`shield-pc-proof:${nonce}`)
+    .digest("hex");
 }
 
 export class PairingStore {
@@ -77,7 +84,9 @@ export class PairingStore {
 
   private static read(file: string): GatewayConfig {
     try {
-      const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<GatewayConfig>;
+      const raw = JSON.parse(
+        fs.readFileSync(file, "utf8")
+      ) as Partial<GatewayConfig>;
       return {
         ...DEFAULT_CONFIG,
         ...raw,
@@ -91,15 +100,22 @@ export class PairingStore {
   private save(): void {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     const tmp = `${this.file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.config, null, 2), { mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify(this.config, null, 2), {
+      mode: 0o600,
+    });
     fs.renameSync(tmp, this.file);
   }
 
   get(): GatewayConfig {
-    return { ...this.config, devices: this.config.devices.map((d) => ({ ...d })) };
+    return {
+      ...this.config,
+      devices: this.config.devices.map((d) => ({ ...d })),
+    };
   }
 
-  update(change: Partial<Pick<GatewayConfig, "enabled" | "port" | "syncChats">>): GatewayConfig {
+  update(
+    change: Partial<Pick<GatewayConfig, "enabled" | "port" | "syncChats">>
+  ): GatewayConfig {
     this.config = { ...this.config, ...change };
     this.save();
     return this.get();
@@ -153,7 +169,10 @@ export class PairingStore {
    */
   proof(id: string, nonce: string): string | null {
     this.prune();
-    const hashes = [...this.config.devices.map((d) => d.tokenHash), ...this.pending.map((p) => p.tokenHash)];
+    const hashes = [
+      ...this.config.devices.map((d) => d.tokenHash),
+      ...this.pending.map((p) => p.tokenHash),
+    ];
     const hash = hashes.find((h) => keyId(h) === id);
     return hash ? pcProof(hash, nonce) : null;
   }

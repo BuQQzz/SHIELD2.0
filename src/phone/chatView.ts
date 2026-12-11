@@ -62,11 +62,18 @@ const VERBS: Record<string, [running: string, done: string]> = {
 };
 
 /** Plain words for a tool step: "Reading C:\notes.txt" while it runs, "Read C:\notes.txt" after */
-export function toolLabel(tool: string, target: string | undefined, running: boolean): string {
+export function toolLabel(
+  tool: string,
+  target: string | undefined,
+  running: boolean
+): string {
   const verbs = VERBS[tool];
   const verb = verbs
     ? verbs[running ? 0 : 1]
-    : tool.replace(/^.*__/, "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+    : tool
+        .replace(/^.*__/, "")
+        .replace(/_/g, " ")
+        .replace(/^\w/, (c) => c.toUpperCase());
   const t = target?.trim();
   if (!t) return verb;
   return `${verb} ${t.length > 120 ? `${t.slice(0, 117)}…` : t}`;
@@ -84,10 +91,15 @@ export function toPhoneStats(stats: SavedMessage["stats"]): Stats | undefined {
 
 function iso(t: Date | string): string {
   const d = t instanceof Date ? t : new Date(t);
-  return Number.isNaN(d.getTime()) ? new Date(0).toISOString() : d.toISOString();
+  return Number.isNaN(d.getTime())
+    ? new Date(0).toISOString()
+    : d.toISOString();
 }
 
-export function toolStepFromResult(m: SavedMessage, toolCallId: string): ToolSummary {
+export function toolStepFromResult(
+  m: SavedMessage,
+  toolCallId: string
+): ToolSummary {
   const r = m.toolResult!;
   return {
     toolCallId,
@@ -112,7 +124,13 @@ export function toPhoneMessages(messages: SavedMessage[]): PhoneMessage[] {
     if (prev?.role === "assistant") {
       prev.tools = [...(prev.tools ?? []), ...tools];
     } else if (lastTool) {
-      out.push({ id: `${lastTool.id}-steps`, role: "assistant", text: "", createdAt: iso(lastTool.timestamp), tools });
+      out.push({
+        id: `${lastTool.id}-steps`,
+        role: "assistant",
+        text: "",
+        createdAt: iso(lastTool.timestamp),
+        tools,
+      });
     }
     tools = [];
   };
@@ -124,7 +142,12 @@ export function toPhoneMessages(messages: SavedMessage[]): PhoneMessage[] {
     }
     if (m.role === "user") {
       flushTools();
-      out.push({ id: m.id, role: "user", text: m.content, createdAt: iso(m.timestamp) });
+      out.push({
+        id: m.id,
+        role: "user",
+        text: m.content,
+        createdAt: iso(m.timestamp),
+      });
       continue;
     }
     // Everything between two things the user typed is one reply: text,
@@ -161,6 +184,8 @@ export function toChatSummary(c: SavedChatMeta): ChatSummary {
     updatedAt: iso(c.updatedAt),
     origin: c.origin === "phone" ? "phone" : "desktop",
     ...(c.permissionMode ? { permissionMode: c.permissionMode } : {}),
-    ...(preview && preview !== "No messages" ? { preview: preview.slice(0, 200) } : {}),
+    ...(preview && preview !== "No messages"
+      ? { preview: preview.slice(0, 200) }
+      : {}),
   };
 }

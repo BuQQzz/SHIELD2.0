@@ -43,7 +43,10 @@ interface ConversationState {
    * Sets a conversation's tool approval mode and saves it. The open one
    * changes in place; another is loaded and saved. False when it is gone.
    */
-  setPermissionMode: (conversationId: string, mode: PermissionMode) => Promise<boolean>;
+  setPermissionMode: (
+    conversationId: string,
+    mode: PermissionMode
+  ) => Promise<boolean>;
   updateTitle: (title: string) => void;
 
   // Async operations
@@ -141,14 +144,20 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     const { currentConversation } = get();
     if (currentConversation?.id === conversationId) {
       // Not a new message: the chat keeps its place in the list
-      set({ currentConversation: { ...currentConversation, permissionMode: mode } });
+      set({
+        currentConversation: { ...currentConversation, permissionMode: mode },
+      });
       // Not saved until it has a message; saving it now would list it empty
-      if (currentConversation.messages.length > 0) await get().saveCurrentConversation();
+      if (currentConversation.messages.length > 0)
+        await get().saveCurrentConversation();
       return true;
     }
     const { conversation } = await window.conversations.load(conversationId);
     if (!conversation) return false;
-    const result = await window.conversations.save({ ...conversation, permissionMode: mode });
+    const result = await window.conversations.save({
+      ...conversation,
+      permissionMode: mode,
+    });
     if (!result.success) return false;
     await get().loadConversationList();
     return true;

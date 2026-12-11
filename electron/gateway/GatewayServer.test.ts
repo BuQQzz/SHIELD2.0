@@ -15,7 +15,8 @@ const dirs: string[] = [];
 afterEach(async () => {
   await server?.stop();
   server = undefined;
-  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0))
+    fs.rmSync(d, { recursive: true, force: true });
 });
 
 function setup(rendererOpen = true) {
@@ -34,18 +35,35 @@ function setup(rendererOpen = true) {
       toRenderer.push({ frame, connectionId });
       return true;
     },
-    listChats: async (req) => ({ type: "chats", requestId: req.requestId, items: [] }),
-    getChat: async (req) => ({ type: "error", requestId: req.requestId, code: "not_found", message: "gone" }),
+    listChats: async (req) => ({
+      type: "chats",
+      requestId: req.requestId,
+      items: [],
+    }),
+    getChat: async (req) => ({
+      type: "error",
+      requestId: req.requestId,
+      code: "not_found",
+      message: "gone",
+    }),
     createInvite: async () => {
       const { token, expiresAt } = store.createPairingToken();
-      return { uri: `shield://pair?host=192.168.1.20&port=8765&token=${token}`, qr: "data:image/png;base64,AAAA", expiresAt };
+      return {
+        uri: `shield://pair?host=192.168.1.20&port=8765&token=${token}`,
+        qr: "data:image/png;base64,AAAA",
+        expiresAt,
+      };
     },
     log: () => {},
   });
   return { store, toRenderer, server };
 }
 
-async function connect(): Promise<{ ws: WebSocket; next: () => Promise<PcFrame>; closed: Promise<number> }> {
+async function connect(): Promise<{
+  ws: WebSocket;
+  next: () => Promise<PcFrame>;
+  closed: Promise<number>;
+}> {
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}/v0`);
   const queue: PcFrame[] = [];
   const waiters: ((f: PcFrame) => void)[] = [];
@@ -63,12 +81,20 @@ async function connect(): Promise<{ ws: WebSocket; next: () => Promise<PcFrame>;
   return {
     ws,
     closed,
-    next: () => (queue.length ? Promise.resolve(queue.shift()!) : new Promise((r) => waiters.push(r))),
+    next: () =>
+      queue.length
+        ? Promise.resolve(queue.shift()!)
+        : new Promise((r) => waiters.push(r)),
   };
 }
 
 const hello = (token: string) =>
-  JSON.stringify({ type: "hello", protocol: 0, token, device: { name: "Pixel", appVersion: "0.1.0" } });
+  JSON.stringify({
+    type: "hello",
+    protocol: 0,
+    token,
+    device: { name: "Pixel", appVersion: "0.1.0" },
+  });
 
 describe("GatewayServer", () => {
   it("welcomes a paired phone and answers ping", async () => {
@@ -78,7 +104,12 @@ describe("GatewayServer", () => {
     const c = await connect();
     c.ws.send(hello(token));
     const welcome = await c.next();
-    expect(welcome).toMatchObject({ type: "welcome", protocol: 0, pc: { name: "TEST-PC", wakeMacs: ["AA:BB:CC:DD:EE:FF"] }, model: { state: "none" } });
+    expect(welcome).toMatchObject({
+      type: "welcome",
+      protocol: 0,
+      pc: { name: "TEST-PC", wakeMacs: ["AA:BB:CC:DD:EE:FF"] },
+      model: { state: "none" },
+    });
     c.ws.send(JSON.stringify({ type: "ping", requestId: "p1" }));
     expect(await c.next()).toEqual({ type: "pong", requestId: "p1" });
     expect(server.status(PORT).connected).toHaveLength(1);
@@ -90,7 +121,10 @@ describe("GatewayServer", () => {
     await server.start(PORT);
     const c = await connect();
     c.ws.send(hello("x".repeat(43)));
-    expect(await c.next()).toMatchObject({ type: "error", code: "unauthorized" });
+    expect(await c.next()).toMatchObject({
+      type: "error",
+      code: "unauthorized",
+    });
     expect(await c.closed).toBe(4001);
   });
 
@@ -101,13 +135,28 @@ describe("GatewayServer", () => {
     const c = await connect();
     c.ws.send(hello(token));
     await c.next();
-    const send = { type: "chat.send", requestId: "r1", clientMessageId: "m1", text: "hi" };
+    const send = {
+      type: "chat.send",
+      requestId: "r1",
+      clientMessageId: "m1",
+      text: "hi",
+    };
     c.ws.send(JSON.stringify(send));
     await new Promise((r) => setTimeout(r, 100));
     expect(open.toRenderer[0]?.frame).toEqual(send);
     // A turn frame from the renderer reaches the phone
-    open.server.send({ type: "turn.token", turnId: "t1", seq: 0, text: "Hello" });
-    expect(await c.next()).toEqual({ type: "turn.token", turnId: "t1", seq: 0, text: "Hello" });
+    open.server.send({
+      type: "turn.token",
+      turnId: "t1",
+      seq: 0,
+      text: "Hello",
+    });
+    expect(await c.next()).toEqual({
+      type: "turn.token",
+      turnId: "t1",
+      seq: 0,
+      text: "Hello",
+    });
     c.ws.close();
     await open.server.stop();
 
@@ -118,7 +167,11 @@ describe("GatewayServer", () => {
     c2.ws.send(hello(t2));
     await c2.next();
     c2.ws.send(JSON.stringify(send));
-    expect(await c2.next()).toMatchObject({ type: "error", code: "desktop_window_closed", requestId: "r1" });
+    expect(await c2.next()).toMatchObject({
+      type: "error",
+      code: "desktop_window_closed",
+      requestId: "r1",
+    });
     c2.ws.close();
   });
 
@@ -129,12 +182,27 @@ describe("GatewayServer", () => {
     const c = await connect();
     c.ws.send(hello(token));
     await c.next();
-    const set = { type: "chat.mode.set", requestId: "r1", chatId: "c_1", permissionMode: "plan" };
+    const set = {
+      type: "chat.mode.set",
+      requestId: "r1",
+      chatId: "c_1",
+      permissionMode: "plan",
+    };
     c.ws.send(JSON.stringify(set));
     await new Promise((r) => setTimeout(r, 100));
     expect(toRenderer[0]?.frame).toEqual(set);
-    server.send({ type: "chat.mode", requestId: "r1", chatId: "c_1", permissionMode: "plan" });
-    expect(await c.next()).toEqual({ type: "chat.mode", requestId: "r1", chatId: "c_1", permissionMode: "plan" });
+    server.send({
+      type: "chat.mode",
+      requestId: "r1",
+      chatId: "c_1",
+      permissionMode: "plan",
+    });
+    expect(await c.next()).toEqual({
+      type: "chat.mode",
+      requestId: "r1",
+      chatId: "c_1",
+      permissionMode: "plan",
+    });
     c.ws.close();
     await server.stop();
   });
@@ -148,10 +216,16 @@ describe("GatewayServer", () => {
     await phone.next();
     phone.ws.send(JSON.stringify({ type: "pair.invite", requestId: "r1" }));
     const code = await phone.next();
-    expect(code).toMatchObject({ type: "pair.code", requestId: "r1", qr: "data:image/png;base64,AAAA" });
+    expect(code).toMatchObject({
+      type: "pair.code",
+      requestId: "r1",
+      qr: "data:image/png;base64,AAAA",
+    });
     if (code.type !== "pair.code") throw new Error("no code");
     expect(Date.parse(code.expiresAt)).toBeGreaterThan(Date.now());
-    const invited = new URL(code.uri.replace("shield://", "http://x/")).searchParams.get("token")!;
+    const invited = new URL(
+      code.uri.replace("shield://", "http://x/")
+    ).searchParams.get("token")!;
     expect(invited).not.toBe(token);
     const tablet = await connect();
     tablet.ws.send(hello(invited));
@@ -175,7 +249,11 @@ describe("GatewayServer", () => {
     c.ws.send(hello(token));
     await c.next();
     c.ws.send(JSON.stringify({ type: "chat.send", requestId: "r9" }));
-    expect(await c.next()).toMatchObject({ type: "error", code: "bad_request", requestId: "r9" });
+    expect(await c.next()).toMatchObject({
+      type: "error",
+      code: "bad_request",
+      requestId: "r9",
+    });
     c.ws.close();
   });
 
@@ -189,7 +267,10 @@ describe("GatewayServer", () => {
     const id = store.get().devices[0]!.id;
     store.revoke(id);
     server.disconnectDevice(id);
-    expect(await c.next()).toMatchObject({ type: "error", code: "unauthorized" });
+    expect(await c.next()).toMatchObject({
+      type: "error",
+      code: "unauthorized",
+    });
     expect(await c.closed).toBe(4001);
   });
 
@@ -201,7 +282,10 @@ describe("GatewayServer", () => {
     const nonce = crypto.randomBytes(24).toString("base64url");
     const c = await connect();
     c.ws.send(JSON.stringify({ type: "auth", keyId: keyId(hash), nonce }));
-    expect(await c.next()).toEqual({ type: "auth.proof", proof: pcProof(hash, nonce) });
+    expect(await c.next()).toEqual({
+      type: "auth.proof",
+      proof: pcProof(hash, nonce),
+    });
     c.ws.send(hello(token));
     expect(await c.next()).toMatchObject({
       type: "welcome",
@@ -214,8 +298,17 @@ describe("GatewayServer", () => {
     const { server } = setup();
     await server.start(PORT);
     const c = await connect();
-    c.ws.send(JSON.stringify({ type: "auth", keyId: keyId(hashToken("y".repeat(43))), nonce: "n".repeat(32) }));
-    expect(await c.next()).toMatchObject({ type: "error", code: "unauthorized" });
+    c.ws.send(
+      JSON.stringify({
+        type: "auth",
+        keyId: keyId(hashToken("y".repeat(43))),
+        nonce: "n".repeat(32),
+      })
+    );
+    expect(await c.next()).toMatchObject({
+      type: "error",
+      code: "unauthorized",
+    });
     expect(await c.closed).toBe(4001);
   });
 
@@ -227,18 +320,53 @@ describe("GatewayServer", () => {
     first.ws.send(hello(token));
     await first.next();
     first.ws.close();
-    const tool = { toolCallId: "c1", name: "web_search", label: "Searching", state: "done" as const };
+    const tool = {
+      toolCallId: "c1",
+      name: "web_search",
+      label: "Searching",
+      state: "done" as const,
+    };
     server.setRendererState({ activeTurn: { chatId: "chat1", turnId: "t1" } });
-    server.send({ type: "turn.started", requestId: "r1", chatId: "chat1", turnId: "t1", userMessageId: "u1", assistantMessageId: "a1" });
+    server.send({
+      type: "turn.started",
+      requestId: "r1",
+      chatId: "chat1",
+      turnId: "t1",
+      userMessageId: "u1",
+      assistantMessageId: "a1",
+    });
     server.send({ type: "turn.tool", turnId: "t1", tool });
-    server.send({ type: "turn.token", turnId: "t1", seq: 0, text: "Here are " });
-    server.send({ type: "turn.token", turnId: "t1", seq: 1, text: "the results" });
+    server.send({
+      type: "turn.token",
+      turnId: "t1",
+      seq: 0,
+      text: "Here are ",
+    });
+    server.send({
+      type: "turn.token",
+      turnId: "t1",
+      seq: 1,
+      text: "the results",
+    });
 
     const back = await connect();
     back.ws.send(hello(token));
-    expect(await back.next()).toMatchObject({ type: "welcome", activeTurn: { turnId: "t1" } });
-    expect(await back.next()).toEqual({ type: "turn.tool", turnId: "t1", tool });
-    expect(await back.next()).toEqual({ type: "turn.token", turnId: "t1", seq: 0, text: "Here are the results", reset: true });
+    expect(await back.next()).toMatchObject({
+      type: "welcome",
+      activeTurn: { turnId: "t1" },
+    });
+    expect(await back.next()).toEqual({
+      type: "turn.tool",
+      turnId: "t1",
+      tool,
+    });
+    expect(await back.next()).toEqual({
+      type: "turn.token",
+      turnId: "t1",
+      seq: 0,
+      text: "Here are the results",
+      reset: true,
+    });
     back.ws.close();
 
     // Once the turn has ended there is nothing to catch up on

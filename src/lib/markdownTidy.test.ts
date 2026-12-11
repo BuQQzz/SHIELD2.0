@@ -3,8 +3,12 @@ import { tidyMarkdown } from "./markdownTidy";
 
 describe("tidyMarkdown", () => {
   it("starts a list written straight under text", () => {
-    expect(tidyMarkdown("**Indie sci-fi**\n7. **Backrooms** - creepy\n8. **Hope** - kaiju")).toBe(
-      "**Indie sci-fi**\n\n7. **Backrooms** - creepy\n8. **Hope** - kaiju",
+    expect(
+      tidyMarkdown(
+        "**Indie sci-fi**\n7. **Backrooms** - creepy\n8. **Hope** - kaiju"
+      )
+    ).toBe(
+      "**Indie sci-fi**\n\n7. **Backrooms** - creepy\n8. **Hope** - kaiju"
     );
   });
 
@@ -16,6 +20,8 @@ describe("tidyMarkdown", () => {
 
   it("does not touch code or chart fences", () => {
     const md = "Code:\n```\nx\n7. not a list\n```\nAfter\n7. yes a list";
-    expect(tidyMarkdown(md)).toBe("Code:\n```\nx\n7. not a list\n```\nAfter\n\n7. yes a list");
+    expect(tidyMarkdown(md)).toBe(
+      "Code:\n```\nx\n7. not a list\n```\nAfter\n\n7. yes a list"
+    );
   });
 });

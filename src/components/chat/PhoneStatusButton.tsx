@@ -27,7 +27,12 @@ export function PhoneStatusButton({ onOpenSettings }: PhoneStatusButtonProps) {
   const connected = info.devices.filter((d) => d.connected);
   const note = tailscaleNote(info.tailscale);
   const down = !info.running;
-  const dot = down || note?.problem ? "bg-amber-500" : connected.length > 0 ? "bg-emerald-500" : null;
+  const dot =
+    down || note?.problem
+      ? "bg-amber-500"
+      : connected.length > 0
+        ? "bg-emerald-500"
+        : null;
   const label = down
     ? "Phone access isn't working"
     : note?.problem
@@ -47,7 +52,9 @@ export function PhoneStatusButton({ onOpenSettings }: PhoneStatusButtonProps) {
         >
           <Smartphone className="h-[18px] w-[18px]" />
           {dot && (
-            <span className={`absolute right-[7px] top-[7px] h-2 w-2 rounded-full ring-2 ring-background ${dot}`} />
+            <span
+              className={`absolute right-[7px] top-[7px] h-2 w-2 rounded-full ring-2 ring-background ${dot}`}
+            />
           )}
         </button>
       </DropdownMenuTrigger>
@@ -55,7 +62,9 @@ export function PhoneStatusButton({ onOpenSettings }: PhoneStatusButtonProps) {
         <div className="space-y-2 p-3 text-sm">
           <p className="font-medium">Phone</p>
           {down ? (
-            <p className="text-xs text-destructive">{info.error ?? "The phone connection isn't running."}</p>
+            <p className="text-xs text-destructive">
+              {info.error ?? "The phone connection isn't running."}
+            </p>
           ) : connected.length > 0 ? (
             connected.map((d) => (
               <p key={d.id} className="flex items-center gap-2 text-xs">
@@ -67,10 +76,12 @@ export function PhoneStatusButton({ onOpenSettings }: PhoneStatusButtonProps) {
               </p>
             ))
           ) : (
-            <p className="text-xs text-muted-foreground">No phone connected right now.</p>
+            <p className="text-xs text-muted-foreground">
+              No phone connected right now.
+            </p>
           )}
-          {!down && (
-            note ? (
+          {!down &&
+            (note ? (
               <div className="space-y-2 rounded-md bg-muted/60 p-2">
                 <p className="text-xs text-muted-foreground">{note.text}</p>
                 {note.action && (
@@ -81,15 +92,19 @@ export function PhoneStatusButton({ onOpenSettings }: PhoneStatusButtonProps) {
                     disabled={startingTailscale}
                     onClick={() => void startTailscale()}
                   >
-                    {startingTailscale && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+                    {startingTailscale && (
+                      <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                    )}
                     {startingTailscale ? "Starting…" : note.action}
                   </Button>
                 )}
               </div>
             ) : (
-              <p className="text-xs text-muted-foreground">Tailscale is connected, so your phone can reach this PC away from home.</p>
-            )
-          )}
+              <p className="text-xs text-muted-foreground">
+                Tailscale is connected, so your phone can reach this PC away
+                from home.
+              </p>
+            ))}
         </div>
         {onOpenSettings && (
           <>

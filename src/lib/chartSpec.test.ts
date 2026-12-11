@@ -16,7 +16,9 @@ describe("parseChart", () => {
   });
 
   it("tolerates what small models write", () => {
-    const spec = parseChart('{type:"column", x:["a","b","c"], data:["1,200","45%","$3.5"],}');
+    const spec = parseChart(
+      '{type:"column", x:["a","b","c"], data:["1,200","45%","$3.5"],}'
+    );
     expect(spec?.type).toBe("bar");
     expect(spec?.series[0]?.values).toEqual([1200, 45, 3.5]);
   });

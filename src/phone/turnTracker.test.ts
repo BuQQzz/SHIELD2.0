@@ -4,15 +4,27 @@ import { TurnTracker, type TurnSnapshot } from "./turnTracker";
 import { toPhoneMessages, toolLabel, type SavedMessage } from "./chatView";
 
 const at = "2026-12-09T20:00:00.000Z";
-const user = (id: string, content: string): SavedMessage => ({ id, role: "user", content, timestamp: at });
+const user = (id: string, content: string): SavedMessage => ({
+  id,
+  role: "user",
+  content,
+  timestamp: at,
+});
 const reply = (id: string, content: string, tokens?: number): SavedMessage => ({
   id,
   role: "assistant",
   content,
   timestamp: at,
-  ...(tokens ? { stats: { outputTokens: tokens, tokensPerSecond: 41.23 } } : {}),
+  ...(tokens
+    ? { stats: { outputTokens: tokens, tokensPerSecond: 41.23 } }
+    : {}),
 });
-const result = (id: string, tool: string, target?: string, success = true): SavedMessage => ({
+const result = (
+  id: string,
+  tool: string,
+  target?: string,
+  success = true
+): SavedMessage => ({
   id,
   role: "user",
   content: "(tool output)",
@@ -54,31 +66,78 @@ describe("TurnTracker", () => {
     t.flushText();
     t.update(snap({ messages: [reply("a1", "Checking the D drive.")] }));
     t.flushText();
-    expect(frames[1]).toEqual({ type: "turn.token", turnId: "t1", seq: 1, text: "Checking the D drive.", reset: true });
+    expect(frames[1]).toEqual({
+      type: "turn.token",
+      turnId: "t1",
+      seq: 1,
+      text: "Checking the D drive.",
+      reset: true,
+    });
   });
 
   it("reports a running tool, then its result under the same id", () => {
     const { frames, t, snap } = track();
-    t.update(snap({ runningTool: { tool: "measure_folder", target: "D:\\AIMODELS" } }));
-    t.update(snap({ runningTool: null, messages: [result("r1", "measure_folder", "D:\\AIMODELS")] }));
+    t.update(
+      snap({ runningTool: { tool: "measure_folder", target: "D:\\AIMODELS" } })
+    );
+    t.update(
+      snap({
+        runningTool: null,
+        messages: [result("r1", "measure_folder", "D:\\AIMODELS")],
+      })
+    );
     expect(frames).toEqual([
-      { type: "turn.tool", turnId: "t1", tool: { toolCallId: "t1-tool1", name: "measure_folder", label: "Measuring D:\\AIMODELS", state: "running" } },
-      { type: "turn.tool", turnId: "t1", tool: { toolCallId: "t1-tool1", name: "measure_folder", label: "Measure D:\\AIMODELS", state: "done" } },
+      {
+        type: "turn.tool",
+        turnId: "t1",
+        tool: {
+          toolCallId: "t1-tool1",
+          name: "measure_folder",
+          label: "Measuring D:\\AIMODELS",
+          state: "running",
+        },
+      },
+      {
+        type: "turn.tool",
+        turnId: "t1",
+        tool: {
+          toolCallId: "t1-tool1",
+          name: "measure_folder",
+          label: "Measure D:\\AIMODELS",
+          state: "done",
+        },
+      },
     ]);
   });
 
   it("reports a fast tool it never saw running", () => {
     const { frames, t, snap } = track();
-    t.update(snap({ messages: [result("r1", "read_file", "C:\\a.txt", false)] }));
+    t.update(
+      snap({ messages: [result("r1", "read_file", "C:\\a.txt", false)] })
+    );
     expect(frames).toEqual([
-      { type: "turn.tool", turnId: "t1", tool: { toolCallId: "r1", name: "read_file", label: "Read C:\\a.txt", state: "failed" } },
+      {
+        type: "turn.tool",
+        turnId: "t1",
+        tool: {
+          toolCallId: "r1",
+          name: "read_file",
+          label: "Read C:\\a.txt",
+          state: "failed",
+        },
+      },
     ]);
   });
 
   it("sends text before the tool step that followed it", () => {
     const { frames, t, snap } = track();
     t.update(snap({ streaming: "Let me look." }));
-    t.update(snap({ messages: [reply("a1", "Let me look.")], runningTool: { tool: "list_directory", target: "D:\\" } }));
+    t.update(
+      snap({
+        messages: [reply("a1", "Let me look.")],
+        runningTool: { tool: "list_directory", target: "D:\\" },
+      })
+    );
     expect(frames.map((f) => f.type)).toEqual(["turn.token", "turn.tool"]);
   });
 
@@ -107,18 +166,46 @@ describe("TurnTracker", () => {
         reason: "Deletes the old logs.",
         warnings: ["Can't be undone"],
       },
-      { type: "turn.approval.closed", approvalId: "t1-approval1", decision: "allow_once", by: "phone" },
+      {
+        type: "turn.approval.closed",
+        approvalId: "t1-approval1",
+        decision: "allow_once",
+        by: "phone",
+      },
     ]);
   });
 
   it("ends with the last text, an expired prompt, and the reply's stats", () => {
     const { frames, t, snap } = track();
-    t.update(snap({ pending: { toolName: "write_file", targetPath: "C:\\a.txt", proposed: "hi" } }));
-    t.end(snap({ messages: [user("u1", "go"), reply("a1", "Done.", 120)] }), "stopped", { title: "Files" });
+    t.update(
+      snap({
+        pending: {
+          toolName: "write_file",
+          targetPath: "C:\\a.txt",
+          proposed: "hi",
+        },
+      })
+    );
+    t.end(
+      snap({ messages: [user("u1", "go"), reply("a1", "Done.", 120)] }),
+      "stopped",
+      { title: "Files" }
+    );
     expect(frames.slice(1)).toEqual([
       { type: "turn.token", turnId: "t1", seq: 0, text: "Done." },
-      { type: "turn.approval.closed", approvalId: "t1-approval1", decision: "expired", by: "system" },
-      { type: "turn.ended", turnId: "t1", outcome: "stopped", stats: { tokens: 120, tokensPerSecond: 41.2 }, title: "Files" },
+      {
+        type: "turn.approval.closed",
+        approvalId: "t1-approval1",
+        decision: "expired",
+        by: "system",
+      },
+      {
+        type: "turn.ended",
+        turnId: "t1",
+        outcome: "stopped",
+        stats: { tokens: 120, tokensPerSecond: 41.2 },
+        title: "Files",
+      },
     ]);
   });
 });
@@ -142,8 +229,18 @@ describe("chat view", () => {
         text: "Checking.\n\nAIMODELS is.",
         createdAt: at,
         tools: [
-          { toolCallId: "r1", name: "list_directory", label: "List D:\\", state: "done" },
-          { toolCallId: "r2", name: "measure_folder", label: "Measure D:\\AIMODELS", state: "done" },
+          {
+            toolCallId: "r1",
+            name: "list_directory",
+            label: "List D:\\",
+            state: "done",
+          },
+          {
+            toolCallId: "r2",
+            name: "measure_folder",
+            label: "Measure D:\\AIMODELS",
+            state: "done",
+          },
         ],
         stats: { tokens: 50, tokensPerSecond: 41.2 },
       },
@@ -153,30 +250,47 @@ describe("chat view", () => {
         role: "assistant",
         text: "",
         createdAt: at,
-        tools: [{ toolCallId: "r3", name: "read_file", label: "Read C:\\x", state: "done" }],
+        tools: [
+          {
+            toolCallId: "r3",
+            name: "read_file",
+            label: "Read C:\\x",
+            state: "done",
+          },
+        ],
       },
     ]);
   });
 
   it("labels unknown and connector tools in plain words", () => {
-    expect(toolLabel("github__create_issue", undefined, false)).toBe("Create issue");
-    expect(toolLabel("web_search", "llama.cpp release", true)).toBe("Searching the web for llama.cpp release");
+    expect(toolLabel("github__create_issue", undefined, false)).toBe(
+      "Create issue"
+    );
+    expect(toolLabel("web_search", "llama.cpp release", true)).toBe(
+      "Searching the web for llama.cpp release"
+    );
   });
 });
 
 describe("tool call markup", () => {
-  const call = '<tool_call> web web_search {"query":"science papers per year"} </tool_call>';
+  const call =
+    '<tool_call> web web_search {"query":"science papers per year"} </tool_call>';
 
   it("never reaches the phone as reply text, finished or still streaming", () => {
     const text = TurnTracker.replyText({
       messages: [reply("a1", `Let me search first.\n\n${call}`)],
-      streaming: 'Good sources found.\n\n<tool_call> web fetch_page {"url":"https://ex',
+      streaming:
+        'Good sources found.\n\n<tool_call> web fetch_page {"url":"https://ex',
     });
     expect(text).toBe("Let me search first.\n\nGood sources found.");
   });
 
   it("is left out of a chat reopened from history", () => {
-    const out = toPhoneMessages([user("u1", "Graph it"), reply("a1", `Searching.\n${call}`), reply("a2", "Here it is.")]);
+    const out = toPhoneMessages([
+      user("u1", "Graph it"),
+      reply("a1", `Searching.\n${call}`),
+      reply("a2", "Here it is."),
+    ]);
     expect(out[1]?.text).toBe("Searching.\n\nHere it is.");
   });
 });

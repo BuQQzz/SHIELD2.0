@@ -51,10 +51,13 @@ SHIELD started as a local chatbot. It is now an **agent harness**, built to be a
 The SHIELD Android app is a remote for SHIELD on your PC. The model, its tools, your chats and your files stay on your PC: the phone sends your messages and shows the replies. It talks to your PC directly, over your home Wi-Fi or, away from home, over [Tailscale](https://tailscale.com). No cloud server sits in between, and there's no account.
 
 <p align="center">
-  <img src="docs/media/android/chat.png" alt="A chat on the phone, with a formatted reply from the PC's model" width="24%" />
-  <img src="docs/media/android/models.png" alt="Switching the PC's model from the phone" width="24%" />
-  <img src="docs/media/android/approval.png" alt="Approving a tool call from the phone" width="24%" />
-  <img src="docs/media/android/notification.png" alt="A finished reply as a notification, with a reply box" width="24%" />
+  <img src="docs/media/android/home.png" alt="The SHIELD Android app, connected to the PC's model" width="30%" />
+  <img src="docs/media/android/chat.png" alt="A chat on the phone, with a formatted reply and a table from the PC's model" width="30%" />
+  <img src="docs/media/android/models.png" alt="Switching the PC's model from the phone" width="30%" />
+</p>
+<p align="center">
+  <img src="docs/media/android/notification.png" alt="A finished reply as a notification, with a Reply button" width="45%" />
+  <img src="docs/media/android/approval.png" alt="Approving a command from the phone before it runs on the PC" width="45%" />
 </p>
 
 - **Pair with a QR code.** On the PC, open **Settings › Phone**, turn it on and show the pairing code, then scan it in the app. A code works once, for 10 minutes. A paired phone can show a code to pair another device.

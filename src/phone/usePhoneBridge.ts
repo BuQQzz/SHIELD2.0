@@ -17,7 +17,11 @@ import type {
   PhoneFrame,
 } from "../../electron/gateway/protocol";
 import type { Message } from "../hooks/useLlama";
-import { TurnTracker, type PendingApproval, type TurnSnapshot } from "./turnTracker";
+import {
+  TurnTracker,
+  type PendingApproval,
+  type TurnSnapshot,
+} from "./turnTracker";
 import type { SavedMessage } from "./chatView";
 
 const FLUSH_MS = 50;
@@ -100,15 +104,27 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
   const pendingSend = useRef<PendingSend | null>(null);
   const seen = useRef<string[]>([]);
   /** A load the phone asked for, until it ends */
-  const [phoneLoad, setPhoneLoad] = useState<{ modelId: string; requestId: string; started: boolean } | null>(null);
+  const [phoneLoad, setPhoneLoad] = useState<{
+    modelId: string;
+    requestId: string;
+    started: boolean;
+  } | null>(null);
 
   const reply = useCallback((frame: PcFrame, connectionId?: string) => {
     phone()?.send(frame, connectionId);
   }, []);
 
   const fail = useCallback(
-    (connectionId: string, code: ErrorCode, message: string, requestId?: string) =>
-      reply({ type: "error", code, message, ...(requestId ? { requestId } : {}) }, connectionId),
+    (
+      connectionId: string,
+      code: ErrorCode,
+      message: string,
+      requestId?: string
+    ) =>
+      reply(
+        { type: "error", code, message, ...(requestId ? { requestId } : {}) },
+        connectionId
+      ),
     [reply]
   );
 
@@ -130,10 +146,21 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
     async (pending: PendingSend) => {
       const p = latest.current;
       const chatId = p.conversation?.id;
-      if (!chatId) return fail(pending.connectionId, "internal", "No chat is open on the desktop.", pending.frame.requestId);
+      if (!chatId)
+        return fail(
+          pending.connectionId,
+          "internal",
+          "No chat is open on the desktop.",
+          pending.frame.requestId
+        );
       const turnId = newId("t");
       const tracker = new TurnTracker(turnId, (f) => reply(f));
-      active.current = { tracker, chatId, baseline: p.messages.length, stopRequested: false };
+      active.current = {
+        tracker,
+        chatId,
+        baseline: p.messages.length,
+        stopRequested: false,
+      };
       const titleBefore = p.conversation?.title;
       reply(
         {
@@ -166,7 +193,8 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
         if (active.current?.stopRequested) outcome = "stopped";
       } catch (e) {
         outcome = "failed";
-        error = e instanceof Error ? e.message : "The reply failed on the desktop.";
+        error =
+          e instanceof Error ? e.message : "The reply failed on the desktop.";
       } finally {
         clearInterval(flush);
       }
@@ -174,7 +202,11 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
       await new Promise((r) => setTimeout(r, 0));
       const s = snapshot();
       const title = latest.current.conversation?.title;
-      if (s) tracker.end(s, outcome, { ...(error ? { error } : {}), ...(title && title !== titleBefore ? { title } : {}) });
+      if (s)
+        tracker.end(s, outcome, {
+          ...(error ? { error } : {}),
+          ...(title && title !== titleBefore ? { title } : {}),
+        });
       active.current = null;
       phone()?.setState({ activeTurn: null });
     },
@@ -189,7 +221,10 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
     const pending = pendingSend.current;
     if (!pending || !conversationId) return;
     const t = pending.target;
-    const ready = typeof t === "string" ? conversationId === t : conversationId !== t.newAfter && messageCount === 0;
+    const ready =
+      typeof t === "string"
+        ? conversationId === t
+        : conversationId !== t.newAfter && messageCount === 0;
     if (!ready) return;
     pendingSend.current = null;
     if (typeof t !== "string") latest.current.markPhoneChat();
@@ -204,13 +239,31 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
       switch (frame.type) {
         case "chat.send": {
           if (seen.current.includes(frame.clientMessageId)) return; // a resend after a reconnect
-          if (active.current || pendingSend.current || p.isGenerating || p.pendingRequest) {
-            return fail(connectionId, "busy", "SHIELD is working on another reply. Try again when it finishes.", frame.requestId);
+          if (
+            active.current ||
+            pendingSend.current ||
+            p.isGenerating ||
+            p.pendingRequest
+          ) {
+            return fail(
+              connectionId,
+              "busy",
+              "SHIELD is working on another reply. Try again when it finishes.",
+              frame.requestId
+            );
           }
           if (!p.isModelLoaded) {
-            return fail(connectionId, "no_model", "No model is loaded on the desktop. Load one first.", frame.requestId);
+            return fail(
+              connectionId,
+              "no_model",
+              "No model is loaded on the desktop. Load one first.",
+              frame.requestId
+            );
           }
-          seen.current = [...seen.current.slice(-(SEEN_MAX - 1)), frame.clientMessageId];
+          seen.current = [
+            ...seen.current.slice(-(SEEN_MAX - 1)),
+            frame.clientMessageId,
+          ];
           const current = p.conversation?.id;
           if (frame.chatId) {
             pendingSend.current = { frame, connectionId, target: frame.chatId };
@@ -219,7 +272,12 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
                 await p.openChat(frame.chatId);
               } catch {
                 pendingSend.current = null;
-                return fail(connectionId, "not_found", "That chat isn't on the desktop anymore.", frame.requestId);
+                return fail(
+                  connectionId,
+                  "not_found",
+                  "That chat isn't on the desktop anymore.",
+                  frame.requestId
+                );
               }
             } else {
               // Already open: the effect won't fire, so start here
@@ -227,7 +285,11 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
               void run({ frame, connectionId, target: frame.chatId });
             }
           } else {
-            pendingSend.current = { frame, connectionId, target: { newAfter: current } };
+            pendingSend.current = {
+              frame,
+              connectionId,
+              target: { newAfter: current },
+            };
             p.newChat();
           }
           return;
@@ -241,7 +303,12 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
         }
         case "approval.answer": {
           const turn = active.current;
-          if (!turn || turn.tracker.approvalId !== frame.approvalId || !p.pendingRequest) return;
+          if (
+            !turn ||
+            turn.tracker.approvalId !== frame.approvalId ||
+            !p.pendingRequest
+          )
+            return;
           turn.tracker.noteDecision(frame.decision, "phone");
           if (frame.decision === "allow_once") p.approve();
           else p.deny();
@@ -254,29 +321,68 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
             ...(m.sizeBytes ? { sizeBytes: m.sizeBytes } : {}),
             ...(m.remote ? { remote: true } : {}),
           }));
-          return reply({ type: "models", requestId: frame.requestId, items }, connectionId);
+          return reply(
+            { type: "models", requestId: frame.requestId, items },
+            connectionId
+          );
         }
         case "model.load": {
           if (!p.models.some((m) => m.id === frame.modelId)) {
-            return fail(connectionId, "not_found", "That model isn't on the PC anymore.", frame.requestId);
+            return fail(
+              connectionId,
+              "not_found",
+              "That model isn't on the PC anymore.",
+              frame.requestId
+            );
           }
           if (p.isGenerating || p.isModelLoading || active.current) {
-            return fail(connectionId, "busy", "The PC is busy. Try again when the reply is done.", frame.requestId);
+            return fail(
+              connectionId,
+              "busy",
+              "The PC is busy. Try again when the reply is done.",
+              frame.requestId
+            );
           }
           if (p.isModelLoaded && p.model?.id === frame.modelId) {
-            return reply({ type: "model.status", requestId: frame.requestId, state: "loaded", model: { id: p.model.id, name: p.model.name } }, connectionId);
+            return reply(
+              {
+                type: "model.status",
+                requestId: frame.requestId,
+                state: "loaded",
+                model: { id: p.model.id, name: p.model.name },
+              },
+              connectionId
+            );
           }
-          setPhoneLoad({ modelId: frame.modelId, requestId: frame.requestId, started: false });
+          setPhoneLoad({
+            modelId: frame.modelId,
+            requestId: frame.requestId,
+            started: false,
+          });
           p.loadModel(frame.modelId);
           return;
         }
         case "chat.mode.set": {
-          const ok = /^[\w.-]+$/.test(frame.chatId) && !frame.chatId.includes("..")
-            ? await p.setChatMode(frame.chatId, frame.permissionMode).catch(() => false)
-            : false;
-          if (!ok) return fail(connectionId, "not_found", "That chat isn't on the desktop anymore.", frame.requestId);
+          const ok =
+            /^[\w.-]+$/.test(frame.chatId) && !frame.chatId.includes("..")
+              ? await p
+                  .setChatMode(frame.chatId, frame.permissionMode)
+                  .catch(() => false)
+              : false;
+          if (!ok)
+            return fail(
+              connectionId,
+              "not_found",
+              "That chat isn't on the desktop anymore.",
+              frame.requestId
+            );
           // To every phone; the open chat's change also goes out below, which is harmless
-          return reply({ type: "chat.mode", requestId: frame.requestId, chatId: frame.chatId, permissionMode: frame.permissionMode });
+          return reply({
+            type: "chat.mode",
+            requestId: frame.requestId,
+            chatId: frame.chatId,
+            permissionMode: frame.permissionMode,
+          });
         }
         case "settings.set":
           if (frame.values.permissionMode) {
@@ -294,7 +400,9 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
   useEffect(() => {
     const api = phone();
     if (!api) return;
-    const off = api.onRequest((frame, connectionId) => void onRequest(frame, connectionId));
+    const off = api.onRequest(
+      (frame, connectionId) => void onRequest(frame, connectionId)
+    );
     api.ready(true);
     return () => {
       off();
@@ -304,11 +412,25 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
 
   // ── What a welcome frame needs ──────────────────────────────────────────
 
-  const loadingName = phoneLoad ? props.models.find((m) => m.id === phoneLoad.modelId)?.name : undefined;
+  const loadingName = phoneLoad
+    ? props.models.find((m) => m.id === phoneLoad.modelId)?.name
+    : undefined;
   const modelState: ModelState = props.isModelLoading
-    ? { state: "loading", ...(phoneLoad && loadingName ? { model: { id: phoneLoad.modelId, name: loadingName } } : {}) }
+    ? {
+        state: "loading",
+        ...(phoneLoad && loadingName
+          ? { model: { id: phoneLoad.modelId, name: loadingName } }
+          : {}),
+      }
     : props.isModelLoaded && props.model
-      ? { state: "loaded", model: { id: props.model.id, name: props.model.name, ...(props.model.remote ? { remote: true } : {}) } }
+      ? {
+          state: "loaded",
+          model: {
+            id: props.model.id,
+            name: props.model.name,
+            ...(props.model.remote ? { remote: true } : {}),
+          },
+        }
       : { state: "none" };
 
   // A load the phone started: once it is under way and then over, tell the
@@ -326,7 +448,8 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
         type: "model.status",
         requestId: phoneLoad.requestId,
         state: "failed",
-        error: "The PC is low on free memory for that model. Confirm on the desktop to load it anyway.",
+        error:
+          "The PC is low on free memory for that model. Confirm on the desktop to load it anyway.",
       });
       setPhoneLoad(null);
       return;
@@ -337,17 +460,31 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
         type: "model.status",
         requestId: phoneLoad.requestId,
         state: "failed",
-        error: loadError ?? "The model didn't load. Check SHIELD on the desktop.",
+        error:
+          loadError ?? "The model didn't load. Check SHIELD on the desktop.",
       });
     }
     setPhoneLoad(null);
-  }, [phoneLoad, isModelLoading, isModelLoaded, loadedId, loadError, lowMemory, reply]);
+  }, [
+    phoneLoad,
+    isModelLoading,
+    isModelLoaded,
+    loadedId,
+    loadError,
+    lowMemory,
+    reply,
+  ]);
 
   // A load that never starts (the desktop refused it before loading)
   useEffect(() => {
     if (!phoneLoad || phoneLoad.started) return;
     const timer = setTimeout(() => {
-      reply({ type: "model.status", requestId: phoneLoad.requestId, state: "failed", error: "The PC didn't start loading that model." });
+      reply({
+        type: "model.status",
+        requestId: phoneLoad.requestId,
+        state: "failed",
+        error: "The PC didn't start loading that model.",
+      });
       setPhoneLoad(null);
     }, 10_000);
     return () => clearTimeout(timer);
@@ -362,17 +499,38 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
   // The open chat's mode changed on the desktop: tell the phones
   const openChatId = props.chatMode?.chatId;
   const openChatMode = props.chatMode?.mode;
-  const lastChatMode = useRef<{ chatId: string; mode: PermissionMode } | null>(null);
+  const lastChatMode = useRef<{ chatId: string; mode: PermissionMode } | null>(
+    null
+  );
   useEffect(() => {
     const before = lastChatMode.current;
-    lastChatMode.current = openChatId && openChatMode ? { chatId: openChatId, mode: openChatMode } : null;
-    if (!openChatId || !openChatMode || before?.chatId !== openChatId || before.mode === openChatMode) return;
-    reply({ type: "chat.mode", chatId: openChatId, permissionMode: openChatMode });
+    lastChatMode.current =
+      openChatId && openChatMode
+        ? { chatId: openChatId, mode: openChatMode }
+        : null;
+    if (
+      !openChatId ||
+      !openChatMode ||
+      before?.chatId !== openChatId ||
+      before.mode === openChatMode
+    )
+      return;
+    reply({
+      type: "chat.mode",
+      chatId: openChatId,
+      permissionMode: openChatMode,
+    });
   }, [openChatId, openChatMode, reply]);
 
   /** The desktop's own Allow and Deny, so the phone hears who answered */
-  const approveFromDesktop = useCallback(() => active.current?.tracker.noteDecision("allow_once", "desktop"), []);
-  const denyFromDesktop = useCallback(() => active.current?.tracker.noteDecision("deny", "desktop"), []);
+  const approveFromDesktop = useCallback(
+    () => active.current?.tracker.noteDecision("allow_once", "desktop"),
+    []
+  );
+  const denyFromDesktop = useCallback(
+    () => active.current?.tracker.noteDecision("deny", "desktop"),
+    []
+  );
 
   return { approveFromDesktop, denyFromDesktop };
 }

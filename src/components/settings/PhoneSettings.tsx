@@ -17,7 +17,12 @@ const api = () => window.electronAPI?.phone;
 function when(iso?: string): string {
   if (!iso) return "never";
   const d = new Date(iso);
-  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 export function PhoneSettings() {
@@ -93,9 +98,9 @@ export function PhoneSettings() {
           <div>
             <Label htmlFor="phone-enabled">Use SHIELD from your phone</Label>
             <p className="mt-1 text-xs text-muted-foreground">
-              Chat with the model loaded here from the SHIELD Android app, at home
-              or over Tailscale. Only your home network, Tailscale and this PC can
-              connect. Keeps this PC from sleeping while it's on.
+              Chat with the model loaded here from the SHIELD Android app, at
+              home or over Tailscale. Only your home network, Tailscale and this
+              PC can connect. Keeps this PC from sleeping while it's on.
             </p>
           </div>
         </div>
@@ -125,12 +130,20 @@ export function PhoneSettings() {
                 }`}
               />
               <span className={note ? "text-muted-foreground" : ""}>
-                {note?.text ?? "Tailscale is connected, so your phone can reach this PC away from home."}
+                {note?.text ??
+                  "Tailscale is connected, so your phone can reach this PC away from home."}
               </span>
             </div>
             {note?.action && (
-              <Button size="sm" variant="outline" disabled={startingTailscale} onClick={() => void startTailscale()}>
-                {startingTailscale && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={startingTailscale}
+                onClick={() => void startTailscale()}
+              >
+                {startingTailscale && (
+                  <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                )}
                 {startingTailscale ? "Starting…" : note.action}
               </Button>
             )}
@@ -138,7 +151,11 @@ export function PhoneSettings() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => void window.electronAPI?.system?.openExternal("https://tailscale.com/download")}
+                onClick={() =>
+                  void window.electronAPI?.system?.openExternal(
+                    "https://tailscale.com/download"
+                  )
+                }
               >
                 Get Tailscale
               </Button>
@@ -148,8 +165,16 @@ export function PhoneSettings() {
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium">Pair a phone</span>
-              <Button size="sm" variant="outline" onClick={() => void pair(pairing?.host)}>
-                {pairing ? <RefreshCw className="mr-1 h-3.5 w-3.5" /> : <QrCode className="mr-1 h-3.5 w-3.5" />}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void pair(pairing?.host)}
+              >
+                {pairing ? (
+                  <RefreshCw className="mr-1 h-3.5 w-3.5" />
+                ) : (
+                  <QrCode className="mr-1 h-3.5 w-3.5" />
+                )}
                 {pairing ? "New code" : "Show pairing code"}
               </Button>
             </div>
@@ -162,16 +187,29 @@ export function PhoneSettings() {
                 />
                 <div className="min-w-0 space-y-2 text-xs text-muted-foreground">
                   <p>
-                    In the SHIELD app, tap <span className="font-medium text-foreground">Pair</span> and
-                    scan this code. It works once, for 10 minutes.
+                    In the SHIELD app, tap{" "}
+                    <span className="font-medium text-foreground">Pair</span>{" "}
+                    and scan this code. It works once, for 10 minutes.
                   </p>
                   {expired ? (
-                    <p className="text-destructive">This code expired. Make a new one.</p>
+                    <p className="text-destructive">
+                      This code expired. Make a new one.
+                    </p>
                   ) : (
-                    <p>Expires in {Math.max(0, Math.ceil((pairing.expiresAt - now) / 60000))} min.</p>
+                    <p>
+                      Expires in{" "}
+                      {Math.max(
+                        0,
+                        Math.ceil((pairing.expiresAt - now) / 60000)
+                      )}{" "}
+                      min.
+                    </p>
                   )}
                   <p>
-                    The phone connects to <span className="font-mono text-foreground">{pairing.host}:{info.port}</span>
+                    The phone connects to{" "}
+                    <span className="font-mono text-foreground">
+                      {pairing.host}:{info.port}
+                    </span>
                   </p>
                   {info.addresses.length > 1 && (
                     <label className="flex items-center gap-1">
@@ -183,7 +221,9 @@ export function PhoneSettings() {
                       >
                         {info.addresses.map((a) => (
                           <option key={a.address} value={a.address}>
-                            {a.address} ({a.kind === "tailscale" ? "Tailscale" : a.interface})
+                            {a.address} (
+                            {a.kind === "tailscale" ? "Tailscale" : a.interface}
+                            )
                           </option>
                         ))}
                       </select>
@@ -201,18 +241,24 @@ export function PhoneSettings() {
             ) : (
               <ul className="divide-y rounded-md border">
                 {info.devices.map((d) => (
-                  <li key={d.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                  <li
+                    key={d.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 text-sm"
+                  >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="truncate">{d.name}</span>
                         {d.connected && (
                           <span className="rounded bg-emerald-500/15 px-1.5 text-xs text-emerald-600">
-                            {d.via === "tailscale" ? "connected over Tailscale" : "connected"}
+                            {d.via === "tailscale"
+                              ? "connected over Tailscale"
+                              : "connected"}
                           </span>
                         )}
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Paired {when(d.pairedAt)} · last seen {when(d.lastSeenAt)}
+                        Paired {when(d.pairedAt)} · last seen{" "}
+                        {when(d.lastSeenAt)}
                       </p>
                     </div>
                     <Button
@@ -231,7 +277,9 @@ export function PhoneSettings() {
 
           <div className="flex items-center justify-between">
             <div>
-              <Label htmlFor="phone-sync">Show desktop chats on the phone</Label>
+              <Label htmlFor="phone-sync">
+                Show desktop chats on the phone
+              </Label>
               <p className="mt-1 text-xs text-muted-foreground">
                 Off: the phone sees only chats started on the phone.
               </p>
@@ -239,7 +287,9 @@ export function PhoneSettings() {
             <Switch
               id="phone-sync"
               checked={info.syncChats}
-              onCheckedChange={async (v) => setInfo(await api()!.setSyncChats(v))}
+              onCheckedChange={async (v) =>
+                setInfo(await api()!.setSyncChats(v))
+              }
             />
           </div>
         </>

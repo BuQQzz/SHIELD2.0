@@ -38,12 +38,20 @@ export interface TailscalePaths {
   tray: string | null;
 }
 
-export function findTailscale(env: NodeJS.ProcessEnv = process.env, exists = fs.existsSync): TailscalePaths {
+export function findTailscale(
+  env: NodeJS.ProcessEnv = process.env,
+  exists = fs.existsSync
+): TailscalePaths {
   if (process.platform !== "win32") return { cli: "tailscale", tray: null };
-  const dirs = [env.ProgramFiles, env["ProgramFiles(x86)"], env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, "Programs")]
+  const dirs = [
+    env.ProgramFiles,
+    env["ProgramFiles(x86)"],
+    env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, "Programs"),
+  ]
     .filter((d): d is string => Boolean(d))
     .map((d) => path.join(d, "Tailscale"));
-  const pick = (name: string) => dirs.map((d) => path.join(d, name)).find((p) => exists(p)) ?? null;
+  const pick = (name: string) =>
+    dirs.map((d) => path.join(d, name)).find((p) => exists(p)) ?? null;
   return { cli: pick("tailscale.exe"), tray: pick("tailscale-ipn.exe") };
 }
 
@@ -68,17 +76,28 @@ type Run = (file: string, args: string[]) => Promise<string>;
 
 const runFile: Run = (file, args) =>
   new Promise((resolve, reject) => {
-    execFile(file, args, { timeout: 5000, windowsHide: true }, (error, stdout) => {
-      // `status` exits non-zero when stopped but still prints the JSON
-      if (stdout && stdout.trim().startsWith("{")) return resolve(stdout);
-      if (error) return reject(error);
-      resolve(stdout);
-    });
+    execFile(
+      file,
+      args,
+      { timeout: 5000, windowsHide: true },
+      (error, stdout) => {
+        // `status` exits non-zero when stopped but still prints the JSON
+        if (stdout && stdout.trim().startsWith("{")) return resolve(stdout);
+        if (error) return reject(error);
+        resolve(stdout);
+      }
+    );
   });
 
 const openDetached = (file: string) => {
-  const child = spawn(file, [], { detached: true, stdio: "ignore", windowsHide: false });
-  child.on("error", (e) => console.error("[tailscale] couldn't open the tray app:", e.message));
+  const child = spawn(file, [], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: false,
+  });
+  child.on("error", (e) =>
+    console.error("[tailscale] couldn't open the tray app:", e.message)
+  );
   child.unref();
 };
 
@@ -108,7 +127,10 @@ export class TailscaleWatcher {
     this.open = options.open ?? openDetached;
     this.intervalMs = options.intervalMs ?? 20_000;
     this.onChange = options.onChange;
-    this.current = { state: this.paths.cli ? "not-started" : "missing", checkedAt: 0 };
+    this.current = {
+      state: this.paths.cli ? "not-started" : "missing",
+      checkedAt: 0,
+    };
   }
 
   get status(): TailscaleStatus {
@@ -129,8 +151,14 @@ export class TailscaleWatcher {
 
   check(): Promise<TailscaleStatus> {
     if (!this.paths.cli) return Promise.resolve(this.current);
-    this.checking ??= this.run(this.paths.cli, ["status", "--json", "--peers=false"])
-      .then((out) => toState((JSON.parse(out) as { BackendState?: string }).BackendState))
+    this.checking ??= this.run(this.paths.cli, [
+      "status",
+      "--json",
+      "--peers=false",
+    ])
+      .then((out) =>
+        toState((JSON.parse(out) as { BackendState?: string }).BackendState)
+      )
       // The CLI is there but the service doesn't answer
       .catch(() => "not-started" as const)
       .then((state) => this.set(state))
@@ -151,7 +179,10 @@ export class TailscaleWatcher {
       try {
         await this.run(this.paths.cli, ["up"]);
       } catch (e) {
-        console.error("[tailscale] `tailscale up` failed:", (e as Error).message);
+        console.error(
+          "[tailscale] `tailscale up` failed:",
+          (e as Error).message
+        );
         if (this.paths.tray) this.open(this.paths.tray);
       }
     } else if (this.paths.tray) {
@@ -174,9 +205,12 @@ export class TailscaleWatcher {
   }
 
   private maybeAutoStart(s: TailscaleStatus): void {
-    if (this.autoStarted || s.state !== "not-started" || !this.paths.tray) return;
+    if (this.autoStarted || s.state !== "not-started" || !this.paths.tray)
+      return;
     this.autoStarted = true;
-    console.log("[tailscale] idle after start-up; opening the tray app so the phone can connect");
+    console.log(
+      "[tailscale] idle after start-up; opening the tray app so the phone can connect"
+    );
     this.open(this.paths.tray);
     void this.settle();
   }
