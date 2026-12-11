@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-11
+
+The hosted-model and agent work since 0.4.1, which 0.5.0 left out.
+
+### Added
+
+- **Parallel agents on hosted models.** A Team on a hosted model runs up to 4 agents at once (local models keep one at a time). Agents can leave notes for each other, the first agent to change a file holds it until its run ends, and permission prompts queue instead of failing.
+- **Thinking menu** beside the model picker: Default, Instant, Low, Medium, High, Extra high and Max, kept per model. Local models go up to High.
+- **Cost per reply and per chat** for hosted models, from the provider's prices.
+- **Background commands for cloud models**, with a **Tasks running** list above the composer to see and stop what a command left running. The shell keeps its folder and variables between commands in a chat (Linux and macOS), and cloud models get a `bash` tool.
+- **Pick a task back up.** After a turn that failed, came back empty or was cut off, "continue" carries on from the plan's next open step. After SHIELD closes mid-task, the chat offers **Continue on** the model it was using.
+- **Ternary Bonsai 2.5 27B**, now the default Bonsai (same 6 GB footprint as Bonsai 2 27B, retrained for agent work).
+- `npm run ci` runs the CI checks locally (lint, type check, tests, Prettier, build).
+
+### Changed
+
+- **Ask and Auto modes.** In Ask, SHIELD's own file tools and commands run without asking; deleting and connected services' actions still ask. Auto also runs connected services and asks only before deleting. On the phone, approvals now come for those same cases.
+- **Long cloud runs** pause and ask (a repeated call, 60 calls with no file change, or an optional spend limit) instead of ending the turn. Cloud models get higher Team limits.
+- **Hosted models get room to think:** at least 32,768 tokens per reply, capped by the provider's limit. The status line says what a hosted model is doing ("Sending to…", "Thinking · N tokens") instead of a false "frozen" warning.
+- **Hosted models get native tool calls**, unless the provider lists what the model takes without tools.
+- Memory goes only to hosted models held to zero retention, or that you share it with ("Share with this model").
+- The model picker hides speech, image, video and embedding models.
+
+### Fixed
+
+- Busy or dropped providers (429, 5xx, lost connection) are retried, with the wait shown in the status line; Stop ends it.
+- Garbled hosted tool calls (DeepSeek's DSML markup), calls reported as cut off when they were complete, calls a provider lost, and empty replies that ended a turn silently.
+- A stopped turn no longer carries on into the next message.
+- `write_file` creates a new file's folders first.
+- A call to the shell by its server name (`terminal`) runs as `bash`.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added
