@@ -63,7 +63,7 @@ The SHIELD Android app is a remote for SHIELD on your PC. The model, its tools, 
 - **Pair with a QR code.** On the PC, open **Settings › Phone**, turn it on and show the pairing code, then scan it in the app. A code works once, for 10 minutes. A paired phone can show a code to pair another device.
 - **Chat with your PC's model**, with live writing, formatted replies (Markdown, code, tables and charts) and the token speed.
 - **Switch the PC's model** from the phone, from the models on your PC.
-- **Approve tools from the phone.** When the model wants to run a command or change a file, you get the same Allow once / Deny choice as on the PC.
+- **Approve from the phone.** When the model wants to delete something, or a connected service wants to act, you get the same Allow once / Deny choice as on the PC.
 - **Keep going in the background.** Leave the app or lock the phone and the reply keeps coming. A notification shows it when it's done, and you can reply right in the notification, like a messaging app. Approvals come as notifications too.
 - **Chats open at once, even offline.** They're saved on the phone and catch up when it reconnects.
 - **Away from home:** with Tailscale on the PC and the phone, the app reaches your PC anywhere. A status icon shows which way it's connected.
@@ -71,7 +71,7 @@ The SHIELD Android app is a remote for SHIELD on your PC. The model, its tools, 
 **Try it:** you need Android 16 or later and SHIELD 0.5 on your PC.
 
 1. On your PC, install SHIELD 0.5 from the [latest releases](https://github.com/BuQQzz/SHIELD2.0/releases), load a model, and open **Settings › Phone**. Turn it on and press **Show pairing code**. If Windows asks whether SHIELD may use the network, allow it on private networks.
-2. On your phone, download `SHIELD-0.5.0-android.apk` from the same release and open it. Android asks you to allow installs from your browser or file app once.
+2. On your phone, download `SHIELD-0.5.1-android.apk` from the same release and open it. Android asks you to allow installs from your browser or file app once.
 3. Open the app, tap **Scan the code** and point it at the PC's screen.
 
 This is a preview: it's tested on a Pixel (Android 18 beta) and a OnePlus 8T (Android 16). Please [open an issue](https://github.com/BuQQzz/SHIELD2.0/issues) with your phone model if something doesn't work.
@@ -107,12 +107,12 @@ This is a preview: it's tested on a Pixel (Android 18 beta) and a OnePlus 8T (An
 
 ### 🔐 Permissions, security and privacy
 
-| Mode          | What the agent may do                                                              |
-| ------------- | ---------------------------------------------------------------------------------- |
-| **Ask**       | Approve each tool call, or allow one tool for the session                          |
-| **Auto**      | Reads run on their own. Deleting, and any command that isn't read-only, still asks |
-| **Plan**      | Describe the steps, run nothing                                                    |
-| **Read only** | Tools that can change files are hidden from the model                              |
+| Mode          | What the agent may do                                                          |
+| ------------- | ------------------------------------------------------------------------------ |
+| **Ask**       | Edits and commands run; asks before deleting and before connected services act |
+| **Auto**      | Runs everything, connected services too; asks before deleting                  |
+| **Plan**      | Describe the steps, run nothing                                                |
+| **Read only** | Tools that can change files are hidden from the model                          |
 
 - Unknown tools fail closed.
 - **Tool results are untrusted data:** file contents, web pages and command output are wrapped in a `trusted="false"` envelope so that instructions planted inside them are not obeyed (see [Research](#-research-and-experimental-work)).
@@ -146,13 +146,14 @@ Bring your own API key in **Settings › Providers** to run the same harness on 
 
 Measured on consumer GPUs (RTX 2070 SUPER 8 GB, RTX 4070 12 GB):
 
-| Model                   | Notes                                                                                             |
-| ----------------------- | ------------------------------------------------------------------------------------------------- |
-| **Bonsai 2 27B** PTQ1_0 | Default. Fully on GPU with a 32K context on 8 GB, ~36-42 tok/s, best tool-call reliability so far |
-| Qwen3.8 27B IQ1_M       | Fits on 8 GB with a shorter window; marked with a caution label                                   |
-| LFM3 1.7B               | A small, fast chat model                                                                          |
-| Gemma 4 12B Q4_K_M      | ~42 tok/s on 12 GB, 8/8 on the GPU smoke test                                                     |
-| Qwen3-Coder 30B         | Works, spills into system RAM on 12 GB                                                            |
+| Model                     | Notes                                                                                                                                               |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bonsai 2.5 27B** PTQ1_0 | Default. Same size as Bonsai 2, fully on GPU with a 32K context on 8 GB, ~35-42 tok/s; steadier than Bonsai 2 on long coding tasks (tested on 8 GB) |
+| Bonsai 2 27B PTQ1_0       | The previous default, same footprint and speed                                                                                                      |
+| Qwen3.8 27B IQ1_M         | Fits on 8 GB with a shorter window; marked with a caution label                                                                                     |
+| LFM3 1.7B                 | A small, fast chat model                                                                                                                            |
+| Gemma 4 12B Q4_K_M        | ~42 tok/s on 12 GB, 8/8 on the GPU smoke test                                                                                                       |
+| Qwen3-Coder 30B           | Works, spills into system RAM on 12 GB                                                                                                              |
 
 ## 🧪 Research and experimental work
 

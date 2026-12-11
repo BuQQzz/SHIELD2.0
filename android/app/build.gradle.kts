@@ -25,8 +25,8 @@ android {
         targetSdk {
             version = release(37)
         }
-        versionCode = 2
-        versionName = "0.5.0"
+        versionCode = 3
+        versionName = "0.5.1"
     }
 
     // The release key lives outside the repo: SHIELD_KEYSTORE_PROPERTIES, or

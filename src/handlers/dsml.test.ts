@@ -165,3 +165,73 @@ ${close("calls")}`
     expect(withoutDsmlTags("DSML is a word")).toBe("DSML is a word");
   });
 });
+
+describe("a DSML call without its closing invoke tag", () => {
+  const reply =
+    `Fixing it.\n<${B}DSML${B} calls>\n<${B}DSML${B} invoke name="edit_file">\n` +
+    `<${B}DSML${B} parameter name="path" string="true">/p/budget.py</${B}DSML${B} parameter>\n` +
+    `<${B}DSML${B} parameter name="edits" string="false">[{"oldText": "a + 1", "newText": "a"}]</${B}DSML${B} parameter>\n` +
+    `</${B}DSML${B} calls>`;
+
+  it("ends at the set's closing tag and runs", () => {
+    const calls = extractToolCalls(reply);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.tool).toBe("edit_file");
+    expect(calls[0]!.arguments).toEqual({
+      path: "/p/budget.py",
+      edits: [{ oldText: "a + 1", newText: "a" }],
+    });
+  });
+
+  it("is not read as complete when the reply simply stops", () => {
+    const cut = reply.slice(0, reply.lastIndexOf("</"));
+    expect(normaliseDsml(cut)).not.toContain("<tool_call>");
+  });
+});
+
+describe("calls with DSML inside the call's JSON (Experiential, 2026-11-16)", () => {
+  const PATH = "C:\\Users\\imend\\Desktop\\Projects\\Shield2.0Projects\\EEXP";
+
+  // The tool as the arguments' one key, the server's name as the tool, and
+  // the quotes and newline inside the value JSON-escaped
+  const TOOL_AS_KEY = `<tool_call>\n<server>filesystem</server>\n<tool>filesystem</tool>\n<arguments>${JSON.stringify(
+    {
+      list_directory: `\n${open('parameter name="path" string="true">')}${PATH}`,
+    }
+  )}</arguments>\n</tool_call>`;
+
+  // A call wrapped in a call named tool_call: `\n` is the two characters
+  const WRAPPED = `<tool_call>\n<server>filesystem</server>\n<tool>tool_call</tool>\n<arguments>{"server":"filesystem</server>\\n${open(
+    'parameter name=\\"tool\\">'
+  )}create_directory","arguments":${JSON.stringify(
+    JSON.stringify({ path: `${PATH}\\04_sources` })
+  )}}</arguments>\n</tool_call>`;
+
+  it("reads the tool named as the arguments' one key", () => {
+    const calls = extractToolCalls(TOOL_AS_KEY, { enableXmlToolCalls: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      serverName: "filesystem",
+      tool: "list_directory",
+      arguments: { path: PATH },
+    });
+    expect(calls[0]?.argumentsError).toBeUndefined();
+  });
+
+  it("reads a call wrapped in a call named tool_call", () => {
+    const calls = extractToolCalls(WRAPPED, { enableXmlToolCalls: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      serverName: "filesystem",
+      tool: "create_directory",
+      arguments: { path: `${PATH}\\04_sources` },
+    });
+    expect(calls[0]?.argumentsError).toBeUndefined();
+  });
+
+  it("does not touch an ordinary call", () => {
+    const plain =
+      '<tool_call>\n<server>filesystem</server>\n<tool>read_file</tool>\n<arguments>{"path":"/a.md"}</arguments>\n</tool_call>';
+    expect(normaliseDsml(plain)).toBe(plain);
+  });
+});

@@ -33,6 +33,7 @@ import type {
   ProvidersAPI,
   RuntimeAPI,
   ConnectorsAPI,
+  RunningTask,
 } from "../src/types/electron";
 import type { PhoneAPI } from "../src/types/electron";
 import type { RuntimeProgress } from "../src/types/runtime";
@@ -46,6 +47,7 @@ export interface ModelConfig {
   uri: string;
   contextSize?: number;
   allowLowMemory?: boolean;
+  nativeToolCalls?: boolean;
 }
 
 export interface ChatOptions {
@@ -150,6 +152,10 @@ export interface LlamaAPI {
   setSystemPrompt: (
     prompt: string,
     tools?: ToolDefinition[]
+  ) => Promise<{ success: boolean; error?: string }>;
+  /** How long the model thinks: a level from src/config/thinking.ts */
+  setThinkingLevel: (
+    level: string
   ) => Promise<{ success: boolean; error?: string }>;
   getSystemPrompt: () => Promise<{
     success: boolean;
@@ -265,6 +271,8 @@ const llamaAPI: LlamaAPI = {
   rescue: (action) => ipcRenderer.invoke("llama:rescue", action),
   setSystemPrompt: (prompt, tools) =>
     ipcRenderer.invoke("llama:setSystemPrompt", prompt, tools),
+  setThinkingLevel: (level) =>
+    ipcRenderer.invoke("llama:setThinkingLevel", level),
   getSystemPrompt: () => ipcRenderer.invoke("llama:getSystemPrompt"),
   generateTitle: (userMessage) =>
     ipcRenderer.invoke("llama:generateTitle", userMessage),
@@ -279,6 +287,8 @@ const providersAPI: ProvidersAPI = {
   models: (id) => ipcRenderer.invoke("providers:models", id),
   allowModel: (id, modelId, allowed) =>
     ipcRenderer.invoke("providers:allow-model", id, modelId, allowed),
+  shareMemory: (id, modelId, shared) =>
+    ipcRenderer.invoke("providers:share-memory", id, modelId, shared),
 };
 
 contextBridge.exposeInMainWorld("providers", providersAPI);
@@ -421,6 +431,10 @@ interface MCPAPI {
   ) => Promise<{ success: boolean; folder?: string | null; error?: string }>;
   /** Ends any command run_command is running, and what it started */
   stopCommands: () => Promise<{ success: boolean; stopped?: number }>;
+  /** What the model started that is still running (Tasks running) */
+  listTasks: () => Promise<{ success: boolean; tasks?: RunningTask[] }>;
+  /** The user stops one of them */
+  stopTask: (id: string) => Promise<{ success: boolean }>;
   /** SHIELD's memory notes (src/config/memoryNotes.ts) */
   notes: {
     /** Whose notes the open conversation uses: its folder, or the user's */
@@ -545,6 +559,8 @@ const mcpAPI: MCPAPI = {
   chooseWorkspace: () => ipcRenderer.invoke("mcp:choose-workspace"),
   setWorkspace: (folder) => ipcRenderer.invoke("mcp:set-workspace", folder),
   stopCommands: () => ipcRenderer.invoke("mcp:stop-commands"),
+  listTasks: () => ipcRenderer.invoke("mcp:list-tasks"),
+  stopTask: (id: string) => ipcRenderer.invoke("mcp:stop-task", id),
   searchMemory: (query, options) =>
     ipcRenderer.invoke("memory:search", query, options),
   notes: {

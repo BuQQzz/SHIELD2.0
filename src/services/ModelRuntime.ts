@@ -9,6 +9,7 @@
  * a new local model gets the whole GPU.
  */
 
+import type { ThinkingLevel } from "../config/thinking.js";
 import { execFileSync } from "child_process";
 import fs from "fs";
 import path from "path";
@@ -240,6 +241,12 @@ export class ModelRuntime {
               : "default, the provider did not say"
       })`
     );
+    // Native tool calls unless the provider's catalog lists what the model
+    // takes without tools; then the model writes its calls as text
+    const tools = catalog?.tools;
+    console.log(
+      `[Remote] Tool calls for ${parsed.model}: ${tools === false ? "as text (the catalog lists no tools)" : tools ? "native (the catalog lists tools)" : "native (the catalog does not say)"}`
+    );
     await this.remote.attach(
       {
         providerId: provider.id,
@@ -249,11 +256,16 @@ export class ModelRuntime {
         model: parsed.model,
         contextSize,
         requireZdr,
+        ...(catalog?.pricing ? { pricing: catalog.pricing } : {}),
+        ...(catalog?.maxOutputTokens
+          ? { maxOutputTokens: catalog.maxOutputTokens }
+          : {}),
+        tools,
       },
       this.systemPrompt
     );
     this.engine = "remote";
-    this.remoteModel = { ...config, contextSize };
+    this.remoteModel = { ...config, contextSize, nativeToolCalls: tools };
     return {};
   }
 
@@ -505,6 +517,12 @@ export class ModelRuntime {
     }
   }
 
+  /** The user's thinking level for the loaded model; both providers keep it */
+  setThinkingLevel(level: ThinkingLevel): void {
+    this.server.setThinkingLevel(level);
+    this.remote.setThinkingLevel(level);
+  }
+
   /** Both providers keep it, so a model switch starts with the right prompt */
   async applySystemPrompt(
     prompt: string,
@@ -512,7 +530,7 @@ export class ModelRuntime {
   ): Promise<void> {
     this.systemPrompt = prompt;
     this.server.applySystemPrompt(prompt, tools);
-    this.remote.applySystemPrompt(prompt);
+    this.remote.applySystemPrompt(prompt, tools);
   }
 
   getSystemPrompt(): string {

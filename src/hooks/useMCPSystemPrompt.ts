@@ -16,6 +16,7 @@ import {
 import { isMutatingTool } from "@/config/toolClassification";
 import { instructionsSection, listingSection } from "@/config/agentsMd";
 import type { SystemPromptConfig, ToolDefinition } from "@/types/prompts";
+import { runProfileFor } from "@/handlers/runRules";
 
 interface UseMCPSystemPromptProps {
   isModelLoaded: boolean;
@@ -25,6 +26,8 @@ interface UseMCPSystemPromptProps {
   setSystemPrompt: (prompt: string, tools?: ToolDefinition[]) => Promise<void>;
   /** Optional: Model name for model-specific prompts */
   modelName?: string;
+  /** Whether the loaded hosted model takes tool definitions; unset: its provider did not say (ModelInfo.nativeToolCalls) */
+  hostedTools?: boolean;
   /** Optional: Model capabilities for capability-based prompts */
   modelCapabilities?: {
     toolCalling?: boolean;
@@ -57,6 +60,7 @@ export function useMCPSystemPrompt({
   baseSystemPrompt,
   setSystemPrompt,
   modelName,
+  hostedTools,
   modelCapabilities,
   availableTools,
   toolsLoading = false,
@@ -77,7 +81,8 @@ export function useMCPSystemPrompt({
     () => getCapabilitiesFromModel(modelCapabilities || {}),
     [modelCapabilities]
   );
-  const nativeTools = usesNativeToolCalling(modelName ?? "");
+  const nativeTools = usesNativeToolCalling(modelName ?? "", hostedTools);
+  const seeItThrough = runProfileFor(modelName) === "cloud";
 
   useEffect(() => {
     console.log("[MCP] System prompt effect triggered", {
@@ -126,6 +131,7 @@ export function useMCPSystemPrompt({
         availableTools: offeredTools,
         allowedPaths,
         planOnly,
+        seeItThrough,
       };
 
       const {
@@ -187,6 +193,7 @@ export function useMCPSystemPrompt({
     toolsLoading,
     allowedPaths,
     planOnly,
+    seeItThrough,
     projectInstructions,
     projectListing,
     memoryNotes,
