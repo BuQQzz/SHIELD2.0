@@ -148,20 +148,9 @@ fun HomeScreen(vm: ShieldViewModel) {
         drawerState = drawer,
         drawerContent = {
             ModalDrawerSheet {
-                Spacer(Modifier.height(12.dp))
-                NavigationDrawerItem(
-                    label = { Text("New chat") },
-                    icon = { Icon(Icons.Rounded.Edit, null) },
-                    selected = false,
-                    onClick = {
-                        vm.newChat()
-                        scope.launch { drawer.close() }
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
                 Text(
                     "Chats",
-                    Modifier.padding(start = 28.dp, top = 16.dp, bottom = 8.dp),
+                    Modifier.padding(start = 28.dp, top = 20.dp, bottom = 8.dp),
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant,
                 )
@@ -292,7 +281,8 @@ fun HomeScreen(vm: ShieldViewModel) {
                             draft = ""
                         },
                         onStop = vm::stop,
-                        mode = chat.mode ?: settings.values?.permissionMode,
+                        onNewChat = vm::newChat,
+                        mode =chat.mode ?: settings.values?.permissionMode,
                         modeEnabled = conn is ConnState.Connected && settings.values != null,
                         onMode = vm::setChatMode,
                     )
@@ -399,11 +389,11 @@ private fun Suggestions(onPick: (String) -> Unit) {
     }
 }
 
-/** The pill drawn inside the composer's fixed box: [side] in from each end, [top] down from its top. */
-private class PillShape(private val side: Float, private val top: Float) : Shape {
+/** The pill drawn inside the composer's fixed box: [start] and [end] in from its ends, [top] down from its top. */
+private class PillShape(private val start: Float, private val end: Float, private val top: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val h = size.height - top
-        return Outline.Rounded(RoundRect(side, top, size.width - side, size.height, CornerRadius(h / 2, h / 2)))
+        return Outline.Rounded(RoundRect(start, top, size.width - end, size.height, CornerRadius(h / 2, h / 2)))
     }
 }
 
@@ -416,6 +406,7 @@ private fun Composer(
     enabled: Boolean,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onNewChat: () -> Unit,
     mode: PermissionMode?,
     modeEnabled: Boolean,
     onMode: (PermissionMode) -> Unit,
@@ -438,17 +429,59 @@ private fun Composer(
         launch { across.animateTo(to, glassSpring(15f, 0.45f)) }
         down.animateTo(to, glassSpring(11f, 0.4f))
     }
-    // Rest: 14 dp in from the box's ends and 60 dp tall. Keyboard: 6 dp in, 50 dp tall.
+    // Rest: 60 dp tall, 14 dp in from the right. Keyboard: 50 dp tall, 6 dp in.
+    // On the left the new chat button floats beside it, shrinking with the pill.
     val restSide = 14.dp
+    val restStart = 8.dp
     val tuck = 8.dp
+    val startTuck = 3.dp
     val lift = 10.dp
-    Box(
-        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+    // Both ends shrink a little with the keyboard
+    val edge = Modifier.graphicsLayer {
+        val s = 1f - 0.14f * down.value
+        scaleX = s
+        scaleY = s
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.Bottom,
     ) {
+    // Bottom-aligned, so it stays put as the text grows. Centred on a one-line
+    // pill: 34 dp down at rest, 39 dp with the keyboard up.
+    PressScale(grow = 1.08f) { interaction ->
+        Surface(
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onNewChat()
+            },
+            enabled = !busy,
+            shape = CircleShape,
+            color = card,
+            contentColor = if (busy) scheme.onSurfaceVariant else scheme.onSurface,
+            interactionSource = interaction,
+            modifier = Modifier
+                .padding(bottom = 2.dp)
+                .size(56.dp)
+                .graphicsLayer {
+                    translationY = (5.dp * down.value).toPx()
+                    shadowElevation = 12.dp.toPx()
+                    shape = CircleShape
+                    ambientShadowColor = shadow
+                    spotShadowColor = shadow
+                }
+                .then(edge),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Edit, contentDescription = "New chat")
+            }
+        }
+    }
+    Box(Modifier.weight(1f)) {
         Box(
             Modifier.matchParentSize().graphicsLayer {
                 shape = PillShape(
-                    side = (restSide - tuck * across.value).toPx(),
+                    start = (restStart - startTuck * across.value).toPx(),
+                    end = (restSide - tuck * across.value).toPx(),
                     top = (4.dp + lift * down.value).toPx(),
                 )
                 clip = true
@@ -463,20 +496,15 @@ private fun Composer(
                 Modifier
                     .padding(top = 4.dp)
                     .heightIn(min = 60.dp)
-                    .padding(horizontal = restSide + 8.dp, vertical = 6.dp)
+                    .padding(start = restStart + 6.dp, end = restSide + 8.dp, top = 6.dp, bottom = 6.dp)
                     .graphicsLayer { translationY = (lift / 2 * down.value).toPx() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Each button follows its end of the pill out and shrinks a little
-                val edge = Modifier.graphicsLayer {
-                    val s = 1f - 0.14f * down.value
-                    scaleX = s
-                    scaleY = s
-                }
+                // Each button follows its end of the pill and shrinks a little
                 IconButton(
                     onClick = {},
                     enabled = false,
-                    modifier = Modifier.size(44.dp).graphicsLayer { translationX = -(tuck * across.value).toPx() }.then(edge),
+                    modifier = Modifier.size(44.dp).graphicsLayer { translationX = -(startTuck * across.value).toPx() }.then(edge),
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = "Add (coming later)")
                 }
@@ -484,7 +512,7 @@ private fun Composer(
                     mode = mode,
                     enabled = modeEnabled,
                     onMode = onMode,
-                    modifier = Modifier.graphicsLayer { translationX = -(tuck * across.value).toPx() }.then(edge),
+                    modifier = Modifier.graphicsLayer { translationX = -(startTuck * across.value).toPx() }.then(edge),
                 )
                 val type = MaterialTheme.typography.bodyLarge
                 BasicTextField(
@@ -534,6 +562,7 @@ private fun Composer(
                 }
             }
         }
+    }
     }
 }
 
