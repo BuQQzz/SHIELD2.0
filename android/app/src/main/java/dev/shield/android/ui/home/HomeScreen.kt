@@ -41,6 +41,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -199,6 +204,8 @@ fun HomeScreen(vm: ShieldViewModel) {
                         },
                         onMenu = { scope.launch { drawer.open() } },
                         hosts = { HostPicker(conn, pairing, onRetry = vm::reconnect) },
+                        newChat = !chat.busy,
+                        onNewChat = vm::newChat,
                     )
                     // The greeting gives way to the conversation, and one chat to
                     // another, as a page turn. Keyed on the chat view, which only
@@ -317,14 +324,42 @@ fun HomeScreen(vm: ShieldViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TopBar(title: @Composable () -> Unit, onMenu: () -> Unit, hosts: @Composable () -> Unit) {
+private fun TopBar(
+    title: @Composable () -> Unit,
+    onMenu: () -> Unit,
+    hosts: @Composable () -> Unit,
+    newChat: Boolean,
+    onNewChat: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onMenu) { Icon(Icons.Rounded.Menu, contentDescription = "Chats") }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { title() }
+        // While typing, new chat moves up here from beside the message box:
+        // it pops in a little past its size, and shrinks away when the
+        // keyboard goes and the big button comes back
+        AnimatedVisibility(
+            WindowInsets.isImeVisible,
+            enter = expandHorizontally(spring(0.9f, 500f), expandFrom = Alignment.Start) +
+                scaleIn(spring(0.5f, 380f), initialScale = 0.3f) +
+                fadeIn(tween(160, delayMillis = 60)),
+            exit = shrinkHorizontally(tween(220), shrinkTowards = Alignment.Start) +
+                scaleOut(tween(180), targetScale = 0.3f) +
+                fadeOut(tween(120)),
+        ) {
+            IconButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onNewChat()
+                },
+                enabled = newChat,
+            ) { Icon(Icons.Rounded.Edit, contentDescription = "New chat") }
+        }
         hosts()
     }
 }
@@ -436,58 +471,64 @@ private fun Composer(
         launch { across.animateTo(to, glassSpring(15f, 0.45f)) }
         down.animateTo(to, glassSpring(11f, 0.4f))
     }
-    // Rest: 60 dp tall, 14 dp in from the right. Keyboard: 50 dp tall, 6 dp in.
-    // On the left the new chat button floats beside it, shrinking with the pill.
+    // Rest: 60 dp tall, 14 dp in from the right, the new chat button on its
+    // left. Keyboard: 50 dp tall, 6 dp in from both ends: the button shrinks
+    // and fades where it is (it moves up to the top bar), and the pill's left
+    // end slides over its place. The box stays full width throughout; only
+    // the drawn pill and a placement offset change.
     val restSide = 14.dp
-    val restStart = 8.dp
     val tuck = 8.dp
-    val startTuck = 3.dp
+    val restStart = 82.dp
+    val typingStart = 6.dp
     val lift = 10.dp
+    val startAt = { restStart + (typingStart - restStart) * across.value }
     // Both ends shrink a little with the keyboard
     val edge = Modifier.graphicsLayer {
         val s = 1f - 0.14f * down.value
         scaleX = s
         scaleY = s
     }
-    Row(
-        Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-    // Bottom-aligned, so it stays put as the text grows. Centred on a one-line
-    // pill: 34 dp down at rest, 39 dp with the keyboard up.
+    Box(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp)) {
+    // Bottom-aligned, so it stays put as the text grows
+    Box(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 2.dp)) {
     PressScale(grow = 1.08f) { interaction ->
         Surface(
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                 onNewChat()
             },
-            enabled = !busy,
+            enabled = !busy && !keyboard,
             shape = CircleShape,
             color = card,
             contentColor = if (busy) scheme.onSurfaceVariant else scheme.onSurface,
             interactionSource = interaction,
             modifier = Modifier
-                .padding(bottom = 2.dp)
                 .size(56.dp)
                 .graphicsLayer {
+                    // Gone a little ahead of the pill, so the pill never runs over it
+                    val gone = (across.value * 1.4f).coerceIn(0f, 1f)
+                    val s = 1f - 0.65f * gone
+                    scaleX = s
+                    scaleY = s
+                    alpha = 1f - gone
                     translationY = (5.dp * down.value).toPx()
-                    shadowElevation = 12.dp.toPx()
+                    shadowElevation = 12.dp.toPx() * (1f - gone)
                     shape = CircleShape
                     ambientShadowColor = shadow
                     spotShadowColor = shadow
-                }
-                .then(edge),
+                },
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Edit, contentDescription = "New chat")
             }
         }
     }
-    Box(Modifier.weight(1f)) {
+    }
+    Box(Modifier.fillMaxWidth()) {
         Box(
             Modifier.matchParentSize().graphicsLayer {
                 shape = PillShape(
-                    start = (restStart - startTuck * across.value).toPx(),
+                    start = startAt().toPx(),
                     end = (restSide - tuck * across.value).toPx(),
                     top = (4.dp + lift * down.value).toPx(),
                 )
@@ -501,9 +542,16 @@ private fun Composer(
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
             Row(
                 Modifier
+                    // Starts where the pill does; read while placing, so the
+                    // slide re-measures this row only, never recomposes
+                    .layout { m, c ->
+                        val x = (startAt() + 6.dp).roundToPx()
+                        val p = m.measure(c.copy(minWidth = 0, maxWidth = (c.maxWidth - x).coerceAtLeast(0)))
+                        layout(c.maxWidth, p.height) { p.place(x, 0) }
+                    }
                     .padding(top = 4.dp)
                     .heightIn(min = 60.dp)
-                    .padding(start = restStart + 6.dp, end = restSide + 8.dp, top = 6.dp, bottom = 6.dp)
+                    .padding(end = restSide + 8.dp, top = 6.dp, bottom = 6.dp)
                     .graphicsLayer { translationY = (lift / 2 * down.value).toPx() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -511,7 +559,7 @@ private fun Composer(
                 IconButton(
                     onClick = {},
                     enabled = false,
-                    modifier = Modifier.size(44.dp).graphicsLayer { translationX = -(startTuck * across.value).toPx() }.then(edge),
+                    modifier = Modifier.size(44.dp).then(edge),
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = "Add (coming later)")
                 }
@@ -519,7 +567,7 @@ private fun Composer(
                     mode = mode,
                     enabled = modeEnabled,
                     onMode = onMode,
-                    modifier = Modifier.graphicsLayer { translationX = -(startTuck * across.value).toPx() }.then(edge),
+                    modifier = edge,
                 )
                 val type = MaterialTheme.typography.bodyLarge
                 BasicTextField(
