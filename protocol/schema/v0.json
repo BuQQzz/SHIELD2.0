@@ -4,6 +4,7 @@
   "title": "SHIELD phone protocol v0",
   "description": "Every message between the SHIELD Android app and the SHIELD desktop gateway, over one WebSocket. Each frame is one JSON object with a `type`. See protocol/README.md for the flow.",
   "oneOf": [
+    { "$ref": "#/$defs/auth" },
     { "$ref": "#/$defs/hello" },
     { "$ref": "#/$defs/ping" },
     { "$ref": "#/$defs/chatsList" },
@@ -14,7 +15,9 @@
     { "$ref": "#/$defs/modelList" },
     { "$ref": "#/$defs/modelLoad" },
     { "$ref": "#/$defs/settingsSet" },
+    { "$ref": "#/$defs/chatModeSet" },
 
+    { "$ref": "#/$defs/authProof" },
     { "$ref": "#/$defs/welcome" },
     { "$ref": "#/$defs/pong" },
     { "$ref": "#/$defs/error" },
@@ -26,6 +29,7 @@
     { "$ref": "#/$defs/turnApproval" },
     { "$ref": "#/$defs/turnApprovalClosed" },
     { "$ref": "#/$defs/turnStats" },
+    { "$ref": "#/$defs/chatMode" },
     { "$ref": "#/$defs/turnEnded" },
     { "$ref": "#/$defs/models" },
     { "$ref": "#/$defs/modelStatus" },
@@ -49,7 +53,7 @@
     },
     "permissionMode": {
       "enum": ["ask", "auto", "plan", "readonly"],
-      "description": "The desktop's tool permission mode (MCPSettings.mode). One setting, shared by desktop and phone. ask: every tool prompts. auto: reads run, changes prompt. plan: nothing runs. readonly: changing tools are not offered."
+      "description": "A tool permission mode. Each chat has its own (chatSummary.permissionMode); settings.permissionMode is the default a new chat starts with. ask: every tool prompts. auto: reads run, changes prompt. plan: nothing runs. readonly: changing tools are not offered."
     },
     "chatOrigin": {
       "enum": ["phone", "desktop"],
@@ -66,7 +70,8 @@
         "updatedAt": { "$ref": "#/$defs/timestamp" },
         "origin": { "$ref": "#/$defs/chatOrigin" },
         "preview": { "type": "string", "maxLength": 200, "description": "Start of the last reply, for the chat list." },
-        "pinned": { "type": "boolean" }
+        "pinned": { "type": "boolean" },
+        "permissionMode": { "$ref": "#/$defs/permissionMode", "description": "This chat's mode. Absent: the chat predates per-chat modes and uses settings.permissionMode." }
       }
     },
     "toolState": {
@@ -126,12 +131,33 @@
       "additionalProperties": false,
       "properties": {
         "syncChats": { "type": "boolean", "description": "On: phone and desktop share chats. Off: phone chats stay on the phone." },
-        "permissionMode": { "$ref": "#/$defs/permissionMode" }
+        "permissionMode": { "$ref": "#/$defs/permissionMode", "description": "The mode a new chat starts with." }
       }
     },
 
+    "auth": {
+      "description": "Phone -> PC. Optional first frame: asks the PC to prove it holds this phone's key before the phone sends its token. keyId is the first 32 hex digits of SHA-256(\"shield-key-id:\" + H), where H is the hex SHA-256 of the token.",
+      "type": "object",
+      "required": ["type", "keyId", "nonce"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "auth" },
+        "keyId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "nonce": { "type": "string", "pattern": "^[A-Za-z0-9_-]{22,128}$", "description": "Random, base64url, new for every connection." }
+      }
+    },
+    "authProof": {
+      "description": "PC -> phone. Answers auth: hex HMAC-SHA256 keyed with the bytes of H over \"shield-pc-proof:\" + nonce. An unknown keyId gets error unauthorized and the socket closes.",
+      "type": "object",
+      "required": ["type", "proof"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "auth.proof" },
+        "proof": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
     "hello": {
-      "description": "Phone -> PC. Must be the first frame. The token never goes in the URL.",
+      "description": "Phone -> PC. The first frame, or the second after auth. The token never goes in the URL.",
       "type": "object",
       "required": ["type", "protocol", "token", "device"],
       "additionalProperties": false,
@@ -191,7 +217,8 @@
         "requestId": { "$ref": "#/$defs/requestId" },
         "chatId": { "$ref": "#/$defs/id", "description": "Omit to start a new chat." },
         "text": { "type": "string", "minLength": 1, "maxLength": 100000 },
-        "clientMessageId": { "$ref": "#/$defs/id", "description": "Chosen by the phone so a resend after a reconnect is not run twice." }
+        "clientMessageId": { "$ref": "#/$defs/id", "description": "Chosen by the phone so a resend after a reconnect is not run twice." },
+        "permissionMode": { "$ref": "#/$defs/permissionMode", "description": "The chat's mode, set before the turn runs. For a new chat, the one picked in its empty composer." }
       }
     },
     "turnStop": {
@@ -202,7 +229,7 @@
       "properties": { "type": { "const": "turn.stop" }, "turnId": { "$ref": "#/$defs/id" } }
     },
     "approvalAnswer": {
-      "description": "Phone -> PC. Answers a turn.approval. There is no 'always allow' here: that changes the shared permission mode, through settings.set.",
+      "description": "Phone -> PC. Answers a turn.approval. There is no 'always allow' here: that changes the chat's permission mode, through chat.mode.set.",
       "type": "object",
       "required": ["type", "approvalId", "decision"],
       "additionalProperties": false,
@@ -241,6 +268,18 @@
         "values": { "type": "object", "$ref": "#/$defs/settingsValues", "minProperties": 1 }
       }
     },
+    "chatModeSet": {
+      "description": "Phone -> PC. Changes one chat's permission mode. A running turn keeps the mode it started with. Answered by chat.mode, sent to every client; a chat that is gone gets error not_found.",
+      "type": "object",
+      "required": ["type", "requestId", "chatId", "permissionMode"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "chat.mode.set" },
+        "requestId": { "$ref": "#/$defs/requestId" },
+        "chatId": { "$ref": "#/$defs/id" },
+        "permissionMode": { "$ref": "#/$defs/permissionMode" }
+      }
+    },
 
     "welcome": {
       "description": "PC -> phone. Answers a valid hello. A bad token gets error unauthorized and the socket closes.",
@@ -261,6 +300,15 @@
               "type": "array",
               "items": { "type": "string", "pattern": "^([0-9A-F]{2}:){5}[0-9A-F]{2}$" },
               "description": "MAC addresses for Wake-on-LAN, wired first."
+            },
+            "addresses": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Where the phone can reach this PC now, best first, so it can follow an address change.",
+              "properties": {
+                "lan": { "type": "array", "items": { "type": "string" } },
+                "tailscale": { "type": "array", "items": { "type": "string" } }
+              }
             }
           }
         },
@@ -452,6 +500,18 @@
         "type": { "const": "settings" },
         "requestId": { "$ref": "#/$defs/requestId" },
         "values": { "$ref": "#/$defs/settingsValues" }
+      }
+    },
+    "chatMode": {
+      "description": "PC -> phone. A chat's permission mode changed, on either device. Carries the requestId of the chat.mode.set it answers.",
+      "type": "object",
+      "required": ["type", "chatId", "permissionMode"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "chat.mode" },
+        "requestId": { "$ref": "#/$defs/requestId" },
+        "chatId": { "$ref": "#/$defs/id" },
+        "permissionMode": { "$ref": "#/$defs/permissionMode" }
       }
     }
   }

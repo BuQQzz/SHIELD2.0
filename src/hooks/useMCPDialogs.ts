@@ -222,6 +222,8 @@ interface UseMCPDialogsProps {
   }) => Promise<MCPToolResult>;
   /** Decides which calls stop for a prompt and whether they run at all */
   policy: ToolPolicy;
+  /** The open conversation: "Allow for session" holds for it alone */
+  chatId?: string;
 }
 
 /** The first path a filesystem call names outside `folder` (sh folders only) */
@@ -265,6 +267,7 @@ export function outsideFolderPath(
 export function useMCPDialogs({
   callTool,
   policy: defaultPolicy,
+  chatId,
 }: UseMCPDialogsProps) {
   const [pendingRequest, setPendingRequest] =
     useState<PendingToolRequest | null>(null);
@@ -279,10 +282,15 @@ export function useMCPDialogs({
   /** An approved call is running; further clicks do nothing */
   const approvalInFlight = useRef(false);
   /**
-   * Tools the user chose "Allow for session" on. Kept in memory only, so
-   * closing SHIELD resets it; deletes are never added.
+   * Tools the user chose "Allow for session" on, per conversation (keyed
+   * "<chat>\n<tool>"): allowing a tool in one chat doesn't allow it in
+   * another. Kept in memory only, so closing SHIELD resets it; deletes are
+   * never added.
    */
   const sessionApproved = useRef<Set<string>>(new Set());
+  const chatRef = useRef(chatId);
+  chatRef.current = chatId;
+  const sessionKey = (tool: string) => `${chatRef.current ?? ""}\n${tool}`;
   /** Files the model wrote, edited or moved since SHIELD started (canonical paths) */
   const modelWritten = useRef<Set<string>>(new Set());
   const { settings, updateSettings } = useSettingsStore();
@@ -542,7 +550,7 @@ export function useMCPDialogs({
       );
       let decision =
         policyDecision === "ask" &&
-        sessionApproved.current.has(toolCall.tool) &&
+        sessionApproved.current.has(sessionKey(toolCall.tool)) &&
         !asksEveryTime(toolCall.tool) &&
         !writesInstructions
           ? "run"
@@ -714,7 +722,7 @@ export function useMCPDialogs({
         !asksEveryTime(request.toolName) &&
         !request.instructionsFile
       ) {
-        sessionApproved.current.add(request.toolName);
+        sessionApproved.current.add(sessionKey(request.toolName));
       }
 
       setRunningTool({

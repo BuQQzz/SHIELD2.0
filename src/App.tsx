@@ -79,6 +79,7 @@ import { createAppShortcuts } from "./config/shortcuts";
 import { parseModelSize, usePhoneBridge } from "./phone/usePhoneBridge";
 import { isRemoteModelId } from "./services/remote/remoteEndpoint";
 import { shouldTurnTeamOff, teamAvailability } from "./agents/teamFit";
+import type { PermissionMode } from "./types/settings";
 import "./App.css";
 
 function App() {
@@ -191,8 +192,16 @@ function App() {
       "Team turned off: this model is not suited to leading a team. You can turn it on anyway from the Team button."
     );
   }, [teamMustGoOff, updateConversation]);
+  // Each conversation has its own mode; older ones use the default
+  const chatMode: PermissionMode =
+    currentConversation?.permissionMode ?? settings.mcp?.mode ?? "ask";
+  // A reply keeps the mode it started with: picking another mid-turn
+  // applies from the next message
+  const [turnMode, setTurnMode] = useState<PermissionMode | null>(null);
+  if (isGenerating && turnMode === null) setTurnMode(chatMode);
+  else if (!isGenerating && turnMode !== null) setTurnMode(null);
   const policyInput = {
-    mode: settings.mcp?.mode ?? "ask",
+    mode: turnMode ?? chatMode,
     allowedTools: settings.mcp?.allowedTools ?? [],
     serverTools: mcpServerTools,
     webSearchEnabled: settings.webSearch?.enabled ?? false,
@@ -209,7 +218,11 @@ function App() {
     handleToolCallRequest,
     handleApprove,
     handleDeny,
-  } = useMCPDialogs({ callTool, policy: toolPolicy });
+  } = useMCPDialogs({
+    callTool,
+    policy: toolPolicy,
+    chatId: currentConversation?.id,
+  });
 
   // Load settings on mount
   useEffect(() => {
@@ -661,6 +674,11 @@ function App() {
       if (option) void handleModelSelect(option);
     },
     permissionMode: settings.mcp?.mode ?? "ask",
+    chatMode: currentConversation
+      ? { chatId: currentConversation.id, mode: chatMode }
+      : null,
+    setChatMode: (chatId, mode) =>
+      useConversationStore.getState().setPermissionMode(chatId, mode),
     send: (text) => handleSendMessage(text),
     stop: handleStopGenerating,
     approve: () => void handleApprove(false),

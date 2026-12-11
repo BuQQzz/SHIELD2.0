@@ -1,5 +1,6 @@
 package dev.shield.android.chat
 
+import dev.shield.android.protocol.PermissionMode
 import dev.shield.android.protocol.ApprovalKind
 import dev.shield.android.protocol.Chat
 import dev.shield.android.protocol.ErrorCode
@@ -53,6 +54,11 @@ data class ChatState(
     val notice: String? = null,
     /** Frames of the running turn were missed (the connection dropped): reread the chat when it ends */
     val stale: Boolean = false,
+    /**
+     * This chat's tool approval mode; null: the default for new chats (a
+     * new chat not yet changed, or one from before per-chat modes)
+     */
+    val mode: PermissionMode? = null,
     /** Which chat view this is: new for a new or opened chat, kept by everything else */
     val page: Long = nextPage(),
 ) {
@@ -89,6 +95,7 @@ data class ChatState(
             chatId = frame.chat.id,
             title = frame.chat.title,
             messages = frame.messages.map { it.toUi() },
+            mode = frame.chat.permissionMode ?: mode,
             loading = false,
         ) else this
         is TurnStarted -> if (frame.requestId == pendingSend) copy(

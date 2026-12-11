@@ -6,6 +6,7 @@
  */
 import type {
   ChatSummary,
+  PermissionMode,
   Message as PhoneMessage,
   Stats,
   ToolSummary,
@@ -33,6 +34,7 @@ export interface SavedChatMeta {
   preview?: string;
   updatedAt: Date | string;
   origin?: "phone";
+  permissionMode?: PermissionMode;
 }
 
 const VERBS: Record<string, [running: string, done: string]> = {
@@ -158,6 +160,7 @@ export function toChatSummary(c: SavedChatMeta): ChatSummary {
     title: c.title || "New chat",
     updatedAt: iso(c.updatedAt),
     origin: c.origin === "phone" ? "phone" : "desktop",
+    ...(c.permissionMode ? { permissionMode: c.permissionMode } : {}),
     ...(preview && preview !== "No messages" ? { preview: preview.slice(0, 200) } : {}),
   };
 }

@@ -20,13 +20,26 @@ skip this folder, so editing it doesn't reload a running dev app.
 
 1. The desktop shows a QR code (Settings, Phone). It holds the PC's address,
    port and a pairing token: `shield://pair?host=192.168.1.20&port=8765&token=…&name=DESKTOP-PC`.
-2. The phone opens `ws://host:port/v0` and sends `hello` with the token as its
-   first frame. The token never goes in the URL, so it doesn't end up in logs.
-3. The PC answers `welcome` (its name, shared settings, the loaded model, and a
-   running turn if there is one), or `error` `unauthorized` and closes.
+2. The phone opens `ws://host:port/v0` and first sends `auth`: a key id and a
+   fresh nonce. The PC answers `auth.proof`, an HMAC of the nonce keyed with
+   the hash of the token it stores (an unknown key gets `error` `unauthorized`).
+   Only once the proof checks out does the phone send `hello` with the token,
+   so another machine answering at the PC's old home address never sees it.
+   The token never goes in the URL, so it doesn't end up in logs.
+3. The PC answers `welcome` (its name, its current addresses, shared settings,
+   the loaded model, and a running turn if there is one), or `error`
+   `unauthorized` and closes. A phone that joins mid-turn then gets the turn's
+   tool steps and its reply so far, as `turn.tool` frames and one `turn.token`
+   with `reset`.
 4. Either side sends `ping` every 20 seconds; the other answers `pong`. After 3
    missed pongs the connection counts as lost and the phone reconnects with
    backoff.
+
+On Wi-Fi the phone uses the home address, and keeps the Tailscale one as the
+fallback; on mobile data it goes straight to Tailscale. Connected over
+Tailscale when Wi-Fi comes up, it tries the home address alongside and moves
+over only once that one is welcomed. When the PC's addresses change, the phone
+follows the ones in `welcome`.
 
 The gateway is off until the user turns it on. llama-server stays on 127.0.0.1;
 only the gateway listens on the network. Away from home, the phone reaches the
@@ -55,9 +68,13 @@ approval.answer ────────────▶
   fetches it with `chat.get` and keeps streaming from there.
 - An approval can be answered on either device. The first answer wins and both
   get `turn.approval.closed`.
-- There is no "always allow" on the phone. Autonomy is the shared permission
-  mode (`ask`, `auto`, `plan`, `readonly`), changed with `settings.set`; it
-  changes the desktop's setting too.
+- There is no "always allow" on the phone. Autonomy is the permission mode
+  (`ask`, `auto`, `plan`, `readonly`), and each chat has its own:
+  `chatSummary.permissionMode`. The phone changes an existing chat's with
+  `chat.mode.set`, and gives a new chat's in its first `chat.send`. Either
+  device's change reaches every client as `chat.mode`. A running turn keeps
+  the mode it started with. `settings.permissionMode` is the default a new
+  chat starts with, and the mode of older chats that have none.
 
 ## Models
 

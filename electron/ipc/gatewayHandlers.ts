@@ -39,6 +39,13 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
     pcName: os.hostname(),
     appVersion: app.getVersion(),
     wakeMacs: () => wakeMacs(),
+    addresses: () => {
+      const all = localAddresses();
+      return {
+        lan: all.filter((a) => a.kind === "lan").map((a) => a.address),
+        tailscale: all.filter((a) => a.kind === "tailscale").map((a) => a.address),
+      };
+    },
     toRenderer: (frame: PhoneFrame, connectionId: string) => {
       const win = getWindow();
       if (!win || win.isDestroyed() || !rendererReady) return false;
@@ -81,6 +88,7 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
           title: conv.title,
           updatedAt: conv.updatedAt,
           origin: conv.origin,
+          permissionMode: conv.permissionMode,
           preview: lastReply?.text,
         }),
         messages,

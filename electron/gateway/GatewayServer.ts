@@ -42,6 +42,7 @@ const RENDERER_TYPES = new Set<PhoneFrame["type"]>([
   "approval.answer",
   "model.list",
   "model.load",
+  "chat.mode.set",
 ]);
 
 export interface RendererState {
@@ -55,6 +56,8 @@ export interface GatewayHost {
   pcName: string;
   appVersion: string;
   wakeMacs: () => string[];
+  /** This PC's addresses now, best first, sent in welcome */
+  addresses?: () => { lan: string[]; tailscale: string[] };
   /** Hands a frame to the renderer; false when no window is open */
   toRenderer: (frame: PhoneFrame, connectionId: string) => boolean;
   listChats: (req: ChatsList, syncChats: boolean) => Promise<PcFrame>;
@@ -84,6 +87,12 @@ export class GatewayServer {
   private heartbeat?: NodeJS.Timeout;
   private lastError?: string;
   private state: RendererState = { model: { state: "none" } };
+  /**
+   * The running turn as the phones have seen it: its reply text and tool
+   * steps, resent to a phone that reconnects mid-turn so it has what it
+   * missed while away.
+   */
+  private live?: { turnId: string; text: string; tools: Map<string, Extract<PcFrame, { type: "turn.tool" }>> };
   private readonly validate;
 
   constructor(private readonly host: GatewayHost) {
@@ -115,6 +124,7 @@ export class GatewayServer {
         socket.destroy();
         return;
       }
+      this.log(`connection from ${remote}`);
       wss.handleUpgrade(req, socket, head, (ws) => this.accept(ws, remote ?? "?"));
     });
     await new Promise<void>((resolve, reject) => {
@@ -213,10 +223,23 @@ export class GatewayServer {
     }
     const f = frame as PhoneFrame;
     if (!client.device) {
+      if (f.type === "auth") return this.onAuth(client, f);
       if (f.type !== "hello") return void client.socket.close(4000, "hello first");
       return this.onHello(client, f);
     }
     void this.route(client, f);
+  }
+
+  /** The phone checks this is its PC before it sends its token */
+  private onAuth(client: Client, auth: Extract<PhoneFrame, { type: "auth" }>): void {
+    const proof = this.host.store.proof(auth.keyId, auth.nonce);
+    if (!proof) {
+      this.log(`${client.remote} asked for an unknown key`);
+      this.fail(client, "unauthorized", "This phone isn't paired. Pair it from SHIELD on the desktop: Settings, Phone.");
+      client.socket.close(4001, "unauthorized");
+      return;
+    }
+    this.sendTo(client, { type: "auth.proof", proof });
   }
 
   private onHello(client: Client, hello: Extract<PhoneFrame, { type: "hello" }>): void {
@@ -232,11 +255,44 @@ export class GatewayServer {
     this.sendTo(client, {
       type: "welcome",
       protocol: PROTOCOL_VERSION,
-      pc: { name: this.host.pcName, appVersion: this.host.appVersion, wakeMacs: this.host.wakeMacs() },
+      pc: {
+        name: this.host.pcName,
+        appVersion: this.host.appVersion,
+        wakeMacs: this.host.wakeMacs(),
+        ...(this.host.addresses ? { addresses: this.host.addresses() } : {}),
+      },
       settings: this.settings(config.syncChats),
       model: this.state.model,
       ...(this.state.activeTurn ? { activeTurn: this.state.activeTurn } : {}),
     });
+    this.catchUp(client);
+  }
+
+  /** A phone back mid-turn gets the reply so far, replacing what it has */
+  private catchUp(client: Client): void {
+    const live = this.live;
+    if (!live || live.turnId !== this.state.activeTurn?.turnId) return;
+    for (const tool of live.tools.values()) this.sendTo(client, tool);
+    if (live.text) this.sendTo(client, { type: "turn.token", turnId: live.turnId, seq: 0, text: live.text, reset: true });
+  }
+
+  /** Follows the running turn's text and tools as they go out */
+  private track(frame: PcFrame): void {
+    switch (frame.type) {
+      case "turn.started":
+        this.live = { turnId: frame.turnId, text: "", tools: new Map() };
+        return;
+      case "turn.token":
+        if (this.live?.turnId !== frame.turnId) this.live = { turnId: frame.turnId, text: "", tools: new Map() };
+        this.live.text = frame.reset ? frame.text : this.live.text + frame.text;
+        return;
+      case "turn.tool":
+        if (this.live?.turnId === frame.turnId) this.live.tools.set(frame.tool.toolCallId, frame);
+        return;
+      case "turn.ended":
+        if (this.live?.turnId === frame.turnId) this.live = undefined;
+        return;
+    }
   }
 
   private settings(syncChats: boolean): SettingsValues {
@@ -323,6 +379,7 @@ export class GatewayServer {
 
   /** To every paired phone, or one connection */
   send(frame: PcFrame, connectionId?: string): void {
+    this.track(frame);
     if (connectionId) {
       const c = this.clients.get(connectionId);
       if (c?.device) this.sendTo(c, frame);

@@ -90,6 +90,7 @@ export interface Conversation {
   agentRuns?: AgentRunView[];
   /** Started from the SHIELD phone app (unset: started on the desktop) */
   origin?: "phone";
+  permissionMode?: import("./settings").PermissionMode;
 }
 
 export interface ConversationMetadata {
@@ -106,6 +107,7 @@ export interface ConversationMetadata {
   projectId?: string;
   /** Started from the SHIELD phone app */
   origin?: "phone";
+  permissionMode?: import("./settings").PermissionMode;
 }
 
 /**

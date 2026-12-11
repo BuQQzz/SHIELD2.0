@@ -3,6 +3,8 @@ package dev.shield.android.chat
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
@@ -14,6 +16,8 @@ import dev.shield.android.data.PairingRepository
 import dev.shield.android.protocol.ApprovalAnswer
 import dev.shield.android.protocol.ApprovalDecision
 import dev.shield.android.protocol.ChatGet
+import dev.shield.android.protocol.ChatMode
+import dev.shield.android.protocol.ChatModeSet
 import dev.shield.android.protocol.ChatSend
 import dev.shield.android.protocol.ChatSummary
 import dev.shield.android.protocol.Chats
@@ -25,7 +29,11 @@ import dev.shield.android.protocol.ModelLoad
 import dev.shield.android.protocol.ModelLoadState
 import dev.shield.android.protocol.ModelStatus
 import dev.shield.android.protocol.Models
+import dev.shield.android.protocol.PermissionMode
+import dev.shield.android.protocol.SettingsSet
+import dev.shield.android.protocol.SettingsValues
 import dev.shield.android.protocol.TurnEnded
+import dev.shield.android.protocol.Settings as SettingsFrame
 import dev.shield.android.protocol.TurnStop
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +65,11 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 
     private var chatsRequest: String? = null
 
+    /** Settings shared with the desktop: from welcome, then kept current by settings frames */
+    private val _settings = MutableStateFlow(SettingsPanel())
+    val settings: StateFlow<SettingsPanel> = _settings.asStateFlow()
+    private var settingsRequest: String? = null
+
     /** The phone got a network back (Wi-Fi rejoined, mobile data on): retry now, not at the next timer */
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private val onNetwork = object : ConnectivityManager.NetworkCallback() {
@@ -64,11 +77,42 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch { connection.reconnect() }
         }
     }
+
+    /**
+     * Wi-Fi networks the phone is on. Tracked apart from the default network,
+     * which stays the VPN while Tailscale is on, so joining home Wi-Fi with
+     * Tailscale running is still seen.
+     */
+    private val wifiNetworks = mutableSetOf<Network>()
+    private val onWifi = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            viewModelScope.launch {
+                wifiNetworks += network
+                connection.onWifi(true)
+            }
+        }
+
+        override fun onLost(network: Network) {
+            viewModelScope.launch {
+                wifiNetworks -= network
+                if (wifiNetworks.isEmpty()) connection.onWifi(false)
+            }
+        }
+    }
     private var modelsRequest: String? = null
+    /** A chat mode change waiting for the PC: its request, chat and the mode to put back */
+    private var modeChange: Triple<String, String, PermissionMode?>? = null
     private var loadRequest: String? = null
 
     init {
+        connection.onPairingChanged = { moved -> viewModelScope.launch { pairings.save(moved) } }
         connectivity.registerDefaultNetworkCallback(onNetwork)
+        // Off Wi-Fi until told otherwise: the callback reports the Wi-Fi the phone is on at once
+        connection.onWifi(false)
+        connectivity.registerNetworkCallback(
+            NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(),
+            onWifi,
+        )
         viewModelScope.launch {
             pairings.pairing.first()?.let { connection.connect(it) }
         }
@@ -78,8 +122,19 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
                     is Chats -> if (frame.requestId == chatsRequest) _chats.value = frame.items
                     is ModelStatus -> onModelStatus(frame)
                     is Models -> if (frame.requestId == modelsRequest) _model.update { it.copy(choices = frame.items) }
+                    is SettingsFrame -> onSettings(frame)
+                    is ChatMode -> onChatMode(frame)
                     is ErrorFrame -> when (frame.requestId) {
+                        modeChange?.first -> modeFailed(
+                            // A desktop from before per-chat modes doesn't know the frame
+                            if (frame.code == dev.shield.android.protocol.ErrorCode.BadRequest) "Update SHIELD on the PC to change a chat's approvals." else frame.message,
+                        )
                         null -> _chat.update { it.apply(frame) }
+                        settingsRequest -> {
+                            settingsRequest = null
+                            _settings.update { it.failed(frame.message) }
+                            _chat.update { it.copy(notice = frame.message) }
+                        }
                         modelsRequest -> _model.update { it.copy(choices = emptyList(), error = frame.message) }
                         loadRequest -> loadFailed(frame.message)
                         else -> _chat.update { it.apply(frame) }
@@ -100,6 +155,8 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
             connection.state.collect { s ->
                 if (s is ConnState.Connected) {
                     val m = s.welcome.model
+                    settingsRequest = null
+                    _settings.value = SettingsPanel(values = s.welcome.settings)
                     _model.update { it.copy(state = m.state, current = m.model, error = m.error) }
                     refreshChats()
                     // Catch up on a chat that was open when the connection dropped,
@@ -132,6 +189,7 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         connectivity.unregisterNetworkCallback(onNetwork)
+        connectivity.unregisterNetworkCallback(onWifi)
     }
 
     fun send(text: String) {
@@ -140,7 +198,11 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         val requestId = id()
         val clientId = id()
         _chat.update { it.sent(requestId, clientId, t) }
-        if (!connection.send(ChatSend(requestId, _chat.value.chatId, t, clientId))) {
+        // A new chat's pick goes with its first message; an existing chat's
+        // mode is already on the PC
+        val chat = _chat.value
+        val mode = if (chat.chatId == null) chat.mode else null
+        if (!connection.send(ChatSend(requestId, chat.chatId, t, clientId, mode))) {
             _chat.update {
                 it.apply(dev.shield.android.protocol.ErrorFrame(requestId, dev.shield.android.protocol.ErrorCode.Internal, "Not connected to your PC."))
             }
@@ -177,6 +239,64 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         chatsRequest = r
         connection.send(ChatsList(r, limit = 50))
     }
+
+    fun setSyncChats(on: Boolean) = changeSettings(SettingsValues(syncChats = on))
+
+    /** The default a new chat starts with */
+    fun setDefaultMode(mode: PermissionMode) = changeSettings(SettingsValues(permissionMode = mode))
+
+    /**
+     * The open chat's mode. A new chat keeps it until its first message
+     * carries it; an existing one changes on the PC, and goes back if the
+     * PC says no. A reply already running keeps the mode it started with.
+     */
+    fun setChatMode(mode: PermissionMode) {
+        val chat = _chat.value
+        val chatId = chat.chatId ?: return _chat.update { it.copy(mode = mode) }
+        val r = id()
+        _chat.update { it.copy(mode = mode) }
+        if (!connection.send(ChatModeSet(r, chatId, mode))) {
+            modeChange = Triple(r, chatId, chat.mode)
+            return modeFailed("Connect to the PC to change this.")
+        }
+        // A second change before the first answer keeps the first one's mode to put back
+        modeChange = Triple(r, chatId, modeChange?.takeIf { it.second == chatId }?.third ?: chat.mode)
+    }
+
+    private fun onChatMode(f: ChatMode) {
+        if (f.requestId != null && f.requestId == modeChange?.first) modeChange = null
+        // A change of ours still waiting wins over an older one passing by
+        if (modeChange?.second != f.chatId) _chat.update { if (it.chatId == f.chatId) it.copy(mode = f.permissionMode) else it }
+        _chats.update { list -> list.map { if (it.id == f.chatId) it.copy(permissionMode = f.permissionMode) else it } }
+    }
+
+    private fun modeFailed(message: String) {
+        val (_, chatId, before) = modeChange ?: return
+        modeChange = null
+        _chat.update { if (it.chatId == chatId) it.copy(mode = before, notice = message) else it.copy(notice = message) }
+    }
+
+    /** Shows the change at once; the PC's answer confirms it, an error puts it back */
+    private fun changeSettings(change: SettingsValues) {
+        val r = id()
+        if (_settings.value.values == null || !connection.send(SettingsSet(r, change))) {
+            _settings.update { it.copy(error = "Connect to the PC to change this.") }
+            _chat.update { it.copy(notice = "Connect to the PC to change this.") }
+            return
+        }
+        settingsRequest = r
+        _settings.update { it.changing(change) }
+    }
+
+    private fun onSettings(frame: SettingsFrame) {
+        val syncBefore = _settings.value.values?.syncChats
+        if (frame.requestId != null && frame.requestId == settingsRequest) settingsRequest = null
+        _settings.update { it.confirmed(frame.values) }
+        // Sharing turned on or off: the chat list the PC gives changes
+        if (_settings.value.values?.syncChats != syncBefore) refreshChats()
+    }
+
+    fun dismissSettingsError() = _settings.update { it.copy(error = null) }
 
     fun dismissNotice() = _chat.update { it.copy(notice = null) }
 
@@ -228,6 +348,26 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 /** The PC's model as the top bar and the model card show it */
+/**
+ * The desktop settings the phone shows: chat sharing and tool approvals.
+ * [before] holds the values from before a change the PC hasn't confirmed.
+ */
+data class SettingsPanel(
+    val values: SettingsValues? = null,
+    val before: SettingsValues? = null,
+    val error: String? = null,
+) {
+    fun changing(change: SettingsValues) =
+        copy(values = values?.merged(change) ?: change, before = before ?: values, error = null)
+
+    fun confirmed(from: SettingsValues) = copy(values = values?.merged(from) ?: from, before = null)
+
+    fun failed(message: String) = copy(values = before ?: values, before = null, error = message)
+}
+
+fun SettingsValues.merged(change: SettingsValues) =
+    SettingsValues(change.syncChats ?: syncChats, change.permissionMode ?: permissionMode)
+
 data class ModelPanel(
     val state: ModelLoadState = ModelLoadState.None,
     /** Loaded, or being loaded */

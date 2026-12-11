@@ -187,6 +187,15 @@ export const ConversationList = memo(function ConversationList({
                         <span className="flex-1 truncate">
                           {conversation.title}
                         </span>
+                        {conversation.permissionMode === "auto" && (
+                          // Runs tools without asking: worth seeing at a glance
+                          <span
+                            className="rounded px-1 text-[10px] font-medium text-amber-600 ring-1 ring-amber-500/40 dark:text-amber-400"
+                            title="Tools run without asking in this chat (Auto)"
+                          >
+                            Auto
+                          </span>
+                        )}
                         <span className="font-instrument text-[10px] text-muted-foreground/70 group-hover:hidden">
                           {compactAge(new Date(conversation.updatedAt))}
                         </span>

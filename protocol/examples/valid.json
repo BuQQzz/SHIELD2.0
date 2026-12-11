@@ -1,4 +1,7 @@
 [
+  { "name": "auth", "message": { "type": "auth", "keyId": "0123456789abcdef0123456789abcdef", "nonce": "q7Hc2mN9vX4pL1sR8tY3wZ" } },
+  { "name": "auth.proof", "message": { "type": "auth.proof", "proof": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" } },
+  { "name": "welcome with addresses", "message": { "type": "welcome", "protocol": 0, "pc": { "name": "DESKTOP-PC", "appVersion": "0.4.1", "addresses": { "lan": ["192.168.1.20"], "tailscale": ["100.76.33.40"] } }, "settings": { "syncChats": true }, "model": { "state": "none" } } },
   { "name": "hello", "message": { "type": "hello", "protocol": 0, "token": "k3J9xq2LmP8vR4tW7yZ1aB5c", "device": { "name": "Pixel 10 Pro XL", "appVersion": "0.1.0" } } },
   { "name": "welcome", "message": { "type": "welcome", "protocol": 0, "pc": { "name": "DESKTOP-PC", "appVersion": "0.4.1", "wakeMacs": ["A8:A1:59:12:34:56"] }, "settings": { "syncChats": true, "permissionMode": "auto" }, "model": { "state": "loaded", "model": { "id": "gemma-4-12b-q4km", "name": "Gemma 4 12B", "fitsInGpu": true } } } },
   { "name": "welcome with a running turn", "message": { "type": "welcome", "protocol": 0, "pc": { "name": "DESKTOP-PC", "appVersion": "0.4.1" }, "settings": {}, "model": { "state": "none" }, "activeTurn": { "chatId": "c_42", "turnId": "t_7" } } },
@@ -28,6 +31,11 @@
   { "name": "model.status loading", "message": { "type": "model.status", "requestId": "r7", "state": "loading", "model": { "id": "qwen3.8-27b-q3", "name": "Qwen3.8 27B" }, "progress": 0.4 } },
   { "name": "settings.set", "message": { "type": "settings.set", "requestId": "r8", "values": { "permissionMode": "ask" } } },
   { "name": "settings", "message": { "type": "settings", "requestId": "r8", "values": { "syncChats": false, "permissionMode": "ask" } } },
+  { "name": "chat.mode.set", "message": { "type": "chat.mode.set", "requestId": "r9", "chatId": "c_42", "permissionMode": "plan" } },
+  { "name": "chat.mode", "message": { "type": "chat.mode", "requestId": "r9", "chatId": "c_42", "permissionMode": "plan" } },
+  { "name": "chat.mode from the desktop", "message": { "type": "chat.mode", "chatId": "c_41", "permissionMode": "auto" } },
+  { "name": "chat.send with a mode", "message": { "type": "chat.send", "requestId": "r10", "text": "Plan the cleanup first", "clientMessageId": "p_0003", "permissionMode": "plan" } },
+  { "name": "chats with modes", "message": { "type": "chats", "requestId": "r11", "items": [ { "id": "c_42", "title": "Disk check", "updatedAt": "2026-12-09T19:44:00-05:00", "origin": "phone", "permissionMode": "plan" } ] } },
   { "name": "error busy", "message": { "type": "error", "requestId": "r5", "code": "busy", "message": "The desktop is running another reply. Try again when it finishes." } },
   { "name": "error unauthorized", "message": { "type": "error", "code": "unauthorized", "message": "This phone isn't paired anymore. Pair it again from the desktop." } }
 ]

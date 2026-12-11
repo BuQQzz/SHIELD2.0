@@ -4,7 +4,8 @@ import os from "os";
 import path from "path";
 import { WebSocket } from "ws";
 import { GatewayServer } from "./GatewayServer";
-import { PairingStore } from "./pairing";
+import crypto from "crypto";
+import { PairingStore, hashToken, keyId, pcProof } from "./pairing";
 import type { PcFrame, PhoneFrame } from "./protocol";
 
 const PORT = 18765 + Math.floor(Math.random() * 1000);
@@ -27,6 +28,7 @@ function setup(rendererOpen = true) {
     pcName: "TEST-PC",
     appVersion: "0.4.1",
     wakeMacs: () => ["AA:BB:CC:DD:EE:FF"],
+    addresses: () => ({ lan: ["192.168.1.20"], tailscale: ["100.76.33.40"] }),
     toRenderer: (frame, connectionId) => {
       if (!rendererOpen) return false;
       toRenderer.push({ frame, connectionId });
@@ -116,6 +118,23 @@ describe("GatewayServer", () => {
     c2.ws.close();
   });
 
+  it("forwards a chat's mode change to the renderer and passes its answer on", async () => {
+    const { store, server, toRenderer } = setup();
+    await server.start(PORT);
+    const { token } = store.createPairingToken();
+    const c = await connect();
+    c.ws.send(hello(token));
+    await c.next();
+    const set = { type: "chat.mode.set", requestId: "r1", chatId: "c_1", permissionMode: "plan" };
+    c.ws.send(JSON.stringify(set));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(toRenderer[0]?.frame).toEqual(set);
+    server.send({ type: "chat.mode", requestId: "r1", chatId: "c_1", permissionMode: "plan" });
+    expect(await c.next()).toEqual({ type: "chat.mode", requestId: "r1", chatId: "c_1", permissionMode: "plan" });
+    c.ws.close();
+    await server.stop();
+  });
+
   it("rejects a malformed frame with the request id", async () => {
     const { store, server } = setup();
     await server.start(PORT);
@@ -140,5 +159,64 @@ describe("GatewayServer", () => {
     server.disconnectDevice(id);
     expect(await c.next()).toMatchObject({ type: "error", code: "unauthorized" });
     expect(await c.closed).toBe(4001);
+  });
+
+  it("proves it holds the phone's key before the phone sends its token", async () => {
+    const { store, server } = setup();
+    await server.start(PORT);
+    const { token } = store.createPairingToken();
+    const hash = hashToken(token);
+    const nonce = crypto.randomBytes(24).toString("base64url");
+    const c = await connect();
+    c.ws.send(JSON.stringify({ type: "auth", keyId: keyId(hash), nonce }));
+    expect(await c.next()).toEqual({ type: "auth.proof", proof: pcProof(hash, nonce) });
+    c.ws.send(hello(token));
+    expect(await c.next()).toMatchObject({
+      type: "welcome",
+      pc: { addresses: { lan: ["192.168.1.20"], tailscale: ["100.76.33.40"] } },
+    });
+    c.ws.close();
+  });
+
+  it("refuses auth for a key it doesn't know", async () => {
+    const { server } = setup();
+    await server.start(PORT);
+    const c = await connect();
+    c.ws.send(JSON.stringify({ type: "auth", keyId: keyId(hashToken("y".repeat(43))), nonce: "n".repeat(32) }));
+    expect(await c.next()).toMatchObject({ type: "error", code: "unauthorized" });
+    expect(await c.closed).toBe(4001);
+  });
+
+  it("gives a phone back mid-turn the reply so far", async () => {
+    const { store, server } = setup();
+    await server.start(PORT);
+    const { token } = store.createPairingToken();
+    const first = await connect();
+    first.ws.send(hello(token));
+    await first.next();
+    first.ws.close();
+    const tool = { toolCallId: "c1", name: "web_search", label: "Searching", state: "done" as const };
+    server.setRendererState({ activeTurn: { chatId: "chat1", turnId: "t1" } });
+    server.send({ type: "turn.started", requestId: "r1", chatId: "chat1", turnId: "t1", userMessageId: "u1", assistantMessageId: "a1" });
+    server.send({ type: "turn.tool", turnId: "t1", tool });
+    server.send({ type: "turn.token", turnId: "t1", seq: 0, text: "Here are " });
+    server.send({ type: "turn.token", turnId: "t1", seq: 1, text: "the results" });
+
+    const back = await connect();
+    back.ws.send(hello(token));
+    expect(await back.next()).toMatchObject({ type: "welcome", activeTurn: { turnId: "t1" } });
+    expect(await back.next()).toEqual({ type: "turn.tool", turnId: "t1", tool });
+    expect(await back.next()).toEqual({ type: "turn.token", turnId: "t1", seq: 0, text: "Here are the results", reset: true });
+    back.ws.close();
+
+    // Once the turn has ended there is nothing to catch up on
+    server.send({ type: "turn.ended", turnId: "t1", outcome: "done" });
+    server.setRendererState({ activeTurn: undefined });
+    const later = await connect();
+    later.ws.send(hello(token));
+    await later.next();
+    later.ws.send(JSON.stringify({ type: "ping", requestId: "p" }));
+    expect(await later.next()).toEqual({ type: "pong", requestId: "p" });
+    later.ws.close();
   });
 });

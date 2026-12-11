@@ -54,6 +54,16 @@ function sameHash(a: string, b: string): boolean {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
+/** Names a key without revealing it: what the phone sends in auth */
+export function keyId(tokenHash: string): string {
+  return crypto.createHash("sha256").update(`shield-key-id:${tokenHash}`).digest("hex").slice(0, 32);
+}
+
+/** Proves to a phone that this PC holds its key, for one nonce */
+export function pcProof(tokenHash: string, nonce: string): string {
+  return crypto.createHmac("sha256", Buffer.from(tokenHash, "hex")).update(`shield-pc-proof:${nonce}`).digest("hex");
+}
+
 export class PairingStore {
   private config: GatewayConfig;
   private pending: PendingCode[] = [];
@@ -135,6 +145,17 @@ export class PairingStore {
     this.config.devices.push(device);
     this.save();
     return { ...device };
+  }
+
+  /**
+   * The proof for an auth frame: from a paired phone's key or a live
+   * pairing code's. Null when this PC doesn't know the key.
+   */
+  proof(id: string, nonce: string): string | null {
+    this.prune();
+    const hashes = [...this.config.devices.map((d) => d.tokenHash), ...this.pending.map((p) => p.tokenHash)];
+    const hash = hashes.find((h) => keyId(h) === id);
+    return hash ? pcProof(hash, nonce) : null;
   }
 
   /** Unpairs a phone; its token stops working at once */

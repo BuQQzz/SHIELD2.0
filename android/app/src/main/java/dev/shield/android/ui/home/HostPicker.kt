@@ -63,7 +63,7 @@ import dev.shield.android.ui.theme.LocalShieldColors
 private val Online = Color(0xFF2E9E5B)
 
 @Composable
-private fun statusColor(conn: ConnState): Color {
+internal fun statusColor(conn: ConnState): Color {
     val scheme = MaterialTheme.colorScheme
     return when (conn) {
         is ConnState.Connected -> Online
@@ -73,14 +73,13 @@ private fun statusColor(conn: ConnState): Color {
     }
 }
 
-private fun statusText(conn: ConnState, pairing: Pairing?): String = when (conn) {
+internal fun statusText(conn: ConnState, pairing: Pairing?): String = when (conn) {
     is ConnState.Connected ->
         if (pairing?.altHost != null && conn.host == pairing.altHost) "Over Tailscale" else "On your network"
-    is ConnState.Connecting -> "Connecting…"
+    is ConnState.Connecting -> "Connecting to ${conn.host}…"
     // The PC's name is already on the row above
     is ConnState.Offline -> {
-        val why = if (pairing != null && conn.reason == "Can't reach ${pairing.pcName}") "Can't reach it" else conn.reason
-        "$why · retrying in ${conn.retryInSeconds}s"
+        "${conn.reason} · retrying in ${conn.retryInSeconds}s"
     }
     is ConnState.Refused -> conn.message
     ConnState.Unpaired -> "Not paired"

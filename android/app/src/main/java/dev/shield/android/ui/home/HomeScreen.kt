@@ -1,5 +1,11 @@
 package dev.shield.android.ui.home
 
+import dev.shield.android.protocol.PermissionMode
+import dev.shield.android.ui.settings.SettingsScreen
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import dev.shield.android.ui.theme.Glass
@@ -126,7 +132,9 @@ fun HomeScreen(vm: ShieldViewModel) {
     val chats by vm.chats.collectAsState()
     val model by vm.model.collectAsState()
     val pairing by vm.pairing.collectAsState()
+    val settings by vm.settings.collectAsState()
     var draft by rememberSaveable { mutableStateOf("") }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -135,6 +143,7 @@ fun HomeScreen(vm: ShieldViewModel) {
         if (drawer.currentValue == DrawerValue.Open) vm.refreshChats()
     }
 
+    Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
@@ -171,10 +180,13 @@ fun HomeScreen(vm: ShieldViewModel) {
                 }
                 HorizontalDivider()
                 NavigationDrawerItem(
-                    label = { Text("Unpair this phone") },
-                    icon = { Icon(Icons.Rounded.LinkOff, null) },
+                    label = { Text("Settings") },
+                    icon = { Icon(Icons.Rounded.Settings, null) },
                     selected = false,
-                    onClick = { vm.unpair() },
+                    onClick = {
+                        settingsOpen = true
+                        scope.launch { drawer.close() }
+                    },
                     modifier = Modifier.padding(12.dp),
                 )
             }
@@ -280,10 +292,31 @@ fun HomeScreen(vm: ShieldViewModel) {
                             draft = ""
                         },
                         onStop = vm::stop,
+                        mode = chat.mode ?: settings.values?.permissionMode,
+                        modeEnabled = conn is ConnState.Connected && settings.values != null,
+                        onMode = vm::setChatMode,
                     )
                 }
             }
         }
+    }
+    // Settings slides over home, which stays as it was underneath (draft, open chat)
+    AnimatedVisibility(
+        settingsOpen,
+        enter = slideInHorizontally(Glass.slide()) { it } + fadeIn(Glass.fade()),
+        exit = slideOutHorizontally(tween(240)) { it } + fadeOut(tween(200)),
+    ) {
+        SettingsScreen(
+            conn = conn,
+            pairing = pairing,
+            settings = settings,
+            onSyncChats = vm::setSyncChats,
+            onDefaultMode = vm::setDefaultMode,
+            onDismissError = vm::dismissSettingsError,
+            onUnpair = vm::unpair,
+            onBack = { settingsOpen = false },
+        )
+    }
     }
 }
 
@@ -383,6 +416,9 @@ private fun Composer(
     enabled: Boolean,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    mode: PermissionMode?,
+    modeEnabled: Boolean,
+    onMode: (PermissionMode) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
@@ -444,6 +480,12 @@ private fun Composer(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = "Add (coming later)")
                 }
+                ApprovalButton(
+                    mode = mode,
+                    enabled = modeEnabled,
+                    onMode = onMode,
+                    modifier = Modifier.graphicsLayer { translationX = -(tuck * across.value).toPx() }.then(edge),
+                )
                 val type = MaterialTheme.typography.bodyLarge
                 BasicTextField(
                     value = text,

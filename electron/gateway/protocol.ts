@@ -19,6 +19,8 @@ export interface ChatSummary {
   origin: ChatOrigin;
   preview?: string;
   pinned?: boolean;
+  /** This chat's mode; absent in chats from before per-chat modes (use the default) */
+  permissionMode?: PermissionMode;
 }
 
 export interface ToolSummary {
@@ -57,6 +59,7 @@ export interface ModelInfo {
 
 export interface SettingsValues {
   syncChats?: boolean;
+  /** The mode a new chat starts with; each chat then keeps its own */
   permissionMode?: PermissionMode;
 }
 
@@ -72,6 +75,8 @@ export type ErrorCode =
 
 // ── Phone → PC ──────────────────────────────────────────────────────────
 
+/** Asks the PC to prove it holds this phone's key before the token is sent */
+export interface Auth { type: "auth"; keyId: string; nonce: string }
 export interface Hello {
   type: "hello";
   protocol: 0;
@@ -95,6 +100,8 @@ export interface ChatSend {
   text: string;
   /** Lets a resend after a reconnect run only once */
   clientMessageId: string;
+  /** The chat's mode, set before the turn runs */
+  permissionMode?: PermissionMode;
 }
 export interface TurnStop { type: "turn.stop"; turnId: string }
 export interface ApprovalAnswer {
@@ -105,6 +112,8 @@ export interface ApprovalAnswer {
 export interface ModelList { type: "model.list"; requestId: string }
 export interface ModelLoad { type: "model.load"; requestId: string; modelId: string }
 export interface SettingsSet { type: "settings.set"; requestId: string; values: SettingsValues }
+/** Changes one chat's mode; answered by chat.mode */
+export interface ChatModeSet { type: "chat.mode.set"; requestId: string; chatId: string; permissionMode: PermissionMode }
 
 // ── PC → phone ──────────────────────────────────────────────────────────
 
@@ -122,11 +131,18 @@ export interface ModelStatus extends ModelState {
 export interface Welcome {
   type: "welcome";
   protocol: 0;
-  pc: { name: string; appVersion: string; wakeMacs?: string[] };
+  pc: {
+    name: string;
+    appVersion: string;
+    wakeMacs?: string[];
+    /** Where the phone can reach this PC now, best first */
+    addresses?: { lan?: string[]; tailscale?: string[] };
+  };
   settings: SettingsValues;
   model: ModelState;
   activeTurn?: { chatId: string; turnId: string };
 }
+export interface AuthProof { type: "auth.proof"; proof: string }
 export interface Pong { type: "pong"; requestId?: string }
 export interface ErrorFrame { type: "error"; requestId?: string; code: ErrorCode; message: string }
 export interface Chats { type: "chats"; requestId: string; items: ChatSummary[]; nextCursor?: string }
@@ -177,8 +193,11 @@ export interface TurnEnded {
 }
 export interface Models { type: "models"; requestId: string; items: ModelInfo[] }
 export interface Settings { type: "settings"; requestId?: string; values: SettingsValues }
+/** A chat's mode changed, on either device; to every client */
+export interface ChatMode { type: "chat.mode"; requestId?: string; chatId: string; permissionMode: PermissionMode }
 
 export type PhoneFrame =
+  | Auth
   | Hello
   | Ping
   | ChatsList
@@ -189,9 +208,11 @@ export type PhoneFrame =
   | ModelList
   | ModelLoad
   | SettingsSet
+  | ChatModeSet
   | Pong;
 
 export type PcFrame =
+  | AuthProof
   | Welcome
   | Pong
   | Ping
@@ -207,15 +228,16 @@ export type PcFrame =
   | TurnEnded
   | Models
   | ModelStatus
-  | Settings;
+  | Settings
+  | ChatMode;
 
 export type Frame = PhoneFrame | PcFrame;
 
 /** Every frame type, for exhaustiveness checks against the schema */
 export const FRAME_TYPES = [
-  "hello", "ping", "pong", "chats.list", "chat.get", "chat.send", "turn.stop",
+  "auth", "auth.proof", "hello", "ping", "pong", "chats.list", "chat.get", "chat.send", "turn.stop",
   "approval.answer", "model.list", "model.load", "settings.set", "welcome",
   "error", "chats", "chat", "turn.started", "turn.token", "turn.tool",
   "turn.approval", "turn.approval.closed", "turn.stats", "turn.ended",
-  "models", "model.status", "settings",
+  "models", "model.status", "settings", "chat.mode.set", "chat.mode",
 ] as const satisfies readonly Frame["type"][];

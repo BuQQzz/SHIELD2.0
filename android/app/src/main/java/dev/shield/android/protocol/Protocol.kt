@@ -48,6 +48,8 @@ data class ChatSummary(
     val origin: ChatOrigin,
     val preview: String? = null,
     val pinned: Boolean? = null,
+    /** This chat's mode; null in chats from before per-chat modes (use the default) */
+    val permissionMode: PermissionMode? = null,
 )
 
 @Serializable
@@ -90,6 +92,7 @@ data class ModelInfo(
 @Serializable
 data class SettingsValues(
     val syncChats: Boolean? = null,
+    /** The mode a new chat starts with; each chat then keeps its own */
     val permissionMode: PermissionMode? = null,
 )
 
@@ -144,6 +147,10 @@ sealed interface Frame
 
 // ── Phone → PC ──────────────────────────────────────────────────────────
 
+/** Asks the PC to prove it holds this phone's key before the token goes out */
+@Serializable @SerialName("auth")
+data class Auth(val keyId: String, val nonce: String) : Frame
+
 @Serializable @SerialName("hello")
 data class Hello(val protocol: Int, val token: String, val device: Device) : Frame {
     @Serializable
@@ -173,6 +180,8 @@ data class ChatSend(
     val chatId: String? = null,
     val text: String,
     val clientMessageId: String,
+    /** The chat's mode, set before the turn runs (a new chat's pick) */
+    val permissionMode: PermissionMode? = null,
 ) : Frame
 
 @Serializable @SerialName("turn.stop")
@@ -189,6 +198,10 @@ data class ModelLoad(val requestId: String, val modelId: String) : Frame
 
 @Serializable @SerialName("settings.set")
 data class SettingsSet(val requestId: String, val values: SettingsValues) : Frame
+
+/** Changes one chat's mode; answered by [ChatMode] */
+@Serializable @SerialName("chat.mode.set")
+data class ChatModeSet(val requestId: String, val chatId: String, val permissionMode: PermissionMode) : Frame
 
 // ── PC → phone ──────────────────────────────────────────────────────────
 
@@ -210,6 +223,9 @@ data class ModelState(
     val error: String? = null,
 )
 
+@Serializable @SerialName("auth.proof")
+data class AuthProof(val proof: String) : Frame
+
 @Serializable @SerialName("welcome")
 data class Welcome(
     val protocol: Int,
@@ -219,7 +235,16 @@ data class Welcome(
     val activeTurn: ActiveTurn? = null,
 ) : Frame {
     @Serializable
-    data class Pc(val name: String, val appVersion: String, val wakeMacs: List<String>? = null)
+    data class Pc(
+        val name: String,
+        val appVersion: String,
+        val wakeMacs: List<String>? = null,
+        /** Where this PC can be reached now, best first */
+        val addresses: Addresses? = null,
+    )
+
+    @Serializable
+    data class Addresses(val lan: List<String>? = null, val tailscale: List<String>? = null)
 
     @Serializable
     data class ActiveTurn(val chatId: String, val turnId: String)
@@ -282,3 +307,7 @@ data class Models(val requestId: String, val items: List<ModelInfo>) : Frame
 
 @Serializable @SerialName("settings")
 data class Settings(val requestId: String? = null, val values: SettingsValues) : Frame
+
+/** A chat's mode changed, on either device */
+@Serializable @SerialName("chat.mode")
+data class ChatMode(val requestId: String? = null, val chatId: String, val permissionMode: PermissionMode) : Frame

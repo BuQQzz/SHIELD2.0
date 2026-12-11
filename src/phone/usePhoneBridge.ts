@@ -42,7 +42,12 @@ export interface PhoneBridgeProps {
   lowMemory: boolean;
   /** Loads a model the phone picked; the phone user already confirmed */
   loadModel: (id: string) => void;
+  /** The default a new chat starts with (Settings) */
   permissionMode: PermissionMode;
+  /** The open chat's own mode */
+  chatMode: { chatId: string; mode: PermissionMode } | null;
+  /** Sets a chat's mode and saves it; false when the chat is gone */
+  setChatMode: (chatId: string, mode: PermissionMode) => Promise<boolean>;
   /** The composer's send: resolves when the turn is over */
   send: (text: string) => Promise<void>;
   stop: () => Promise<void>;
@@ -150,7 +155,14 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
       let outcome: "done" | "stopped" | "failed" = "done";
       let error: string | undefined;
       try {
-        await p.send(pending.frame.text);
+        // The phone's pick for this chat, before the turn reads its mode
+        const mode = pending.frame.permissionMode;
+        if (mode && p.chatMode?.mode !== mode) {
+          await p.setChatMode(chatId, mode);
+          // Let the new mode render, so the send below runs with it
+          await new Promise((r) => setTimeout(r, 0));
+        }
+        await latest.current.send(pending.frame.text);
         if (active.current?.stopRequested) outcome = "stopped";
       } catch (e) {
         outcome = "failed";
@@ -258,6 +270,14 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
           p.loadModel(frame.modelId);
           return;
         }
+        case "chat.mode.set": {
+          const ok = /^[\w.-]+$/.test(frame.chatId) && !frame.chatId.includes("..")
+            ? await p.setChatMode(frame.chatId, frame.permissionMode).catch(() => false)
+            : false;
+          if (!ok) return fail(connectionId, "not_found", "That chat isn't on the desktop anymore.", frame.requestId);
+          // To every phone; the open chat's change also goes out below, which is harmless
+          return reply({ type: "chat.mode", requestId: frame.requestId, chatId: frame.chatId, permissionMode: frame.permissionMode });
+        }
         case "settings.set":
           if (frame.values.permissionMode) {
             await p.setPermissionMode(frame.values.permissionMode);
@@ -339,6 +359,16 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
   useEffect(() => {
     phone()?.setState({ permissionMode: props.permissionMode });
   }, [props.permissionMode]);
+  // The open chat's mode changed on the desktop: tell the phones
+  const openChatId = props.chatMode?.chatId;
+  const openChatMode = props.chatMode?.mode;
+  const lastChatMode = useRef<{ chatId: string; mode: PermissionMode } | null>(null);
+  useEffect(() => {
+    const before = lastChatMode.current;
+    lastChatMode.current = openChatId && openChatMode ? { chatId: openChatId, mode: openChatMode } : null;
+    if (!openChatId || !openChatMode || before?.chatId !== openChatId || before.mode === openChatMode) return;
+    reply({ type: "chat.mode", chatId: openChatId, permissionMode: openChatMode });
+  }, [openChatId, openChatMode, reply]);
 
   /** The desktop's own Allow and Deny, so the phone hears who answered */
   const approveFromDesktop = useCallback(() => active.current?.tracker.noteDecision("allow_once", "desktop"), []);

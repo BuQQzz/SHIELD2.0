@@ -1,9 +1,10 @@
 /**
  * Permission Mode Selector
  *
- * Sets how much autonomy tool calls get. This is a per-turn decision rather
- * than a buried preference, so it lives next to the composer where the user
- * can see the current mode while typing.
+ * Sets how much autonomy tool calls get in the open conversation. Each
+ * conversation keeps its own mode (a new one starts from the default in
+ * Settings, Tools), so it lives next to the composer where the user can see
+ * it while typing. A reply already running keeps the mode it started with.
  */
 
 import {
@@ -16,45 +17,20 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Check, ChevronUp, ShieldCheck } from "lucide-react";
 import { useSettingsStore } from "@/store/settingsStore";
+import { useConversationStore } from "@/stores/conversation-store";
 import type { PermissionMode } from "@/types/settings";
-
-interface ModeOption {
-  value: PermissionMode;
-  label: string;
-  description: string;
-}
-
-const MODES: ModeOption[] = [
-  {
-    value: "ask",
-    label: "Ask",
-    description: "Approve each tool call, or allow a tool for the session",
-  },
-  {
-    value: "auto",
-    label: "Auto",
-    description: "Run everything automatically, ask before deleting",
-  },
-  {
-    value: "plan",
-    label: "Plan",
-    description: "Describe the steps, run nothing",
-  },
-  {
-    value: "readonly",
-    label: "Read only",
-    description: "Hide tools that can change files",
-  },
-];
+import { MODES } from "@/config/permissionModes";
 
 export function PermissionModeSelector() {
-  const { settings, updateSettings } = useSettingsStore();
-  const current = settings.mcp?.mode ?? "ask";
+  const fallback = useSettingsStore((s) => s.settings.mcp?.mode ?? "ask");
+  const conversation = useConversationStore((s) => s.currentConversation);
+  const setPermissionMode = useConversationStore((s) => s.setPermissionMode);
+  const current = conversation?.permissionMode ?? fallback;
   const active = MODES.find((m) => m.value === current) ?? MODES[0]!;
 
   const handleSelect = async (mode: PermissionMode) => {
-    if (mode === current) return;
-    await updateSettings({ mcp: { ...settings.mcp, mode } });
+    if (mode === current || !conversation) return;
+    await setPermissionMode(conversation.id, mode);
   };
 
   return (
@@ -73,7 +49,7 @@ export function PermissionModeSelector() {
 
       <DropdownMenuContent align="start" side="top" className="w-64">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-          Tool permissions
+          Tool permissions for this chat
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {MODES.map((mode) => (

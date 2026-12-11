@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { useSettingsStore } from "@/store/settingsStore";
 import { useMCP } from "@/hooks/useMCP";
 import { useModelCapabilities } from "@/hooks/useModelCapabilities";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Check } from "lucide-react";
+import { MODES } from "@/config/permissionModes";
 import {
   DEFAULT_SETTINGS,
   type MCPSettings as MCPSettingsType,
@@ -141,6 +142,45 @@ export function MCPSettings({ settings, currentModel }: MCPSettingsProps) {
           </div>
         </div>
       )}
+
+      <div className="space-y-2">
+        <Label>Tool permissions for new chats</Label>
+        <p className="text-xs text-muted-foreground">
+          Each chat keeps its own, changed next to the message box. A new chat
+          starts with this one.
+        </p>
+        <div className="space-y-1 rounded-xl bg-soft p-2" role="radiogroup">
+          {MODES.map((m) => {
+            const selected = (settings.mode ?? "ask") === m.value;
+            return (
+              <button
+                key={m.value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() =>
+                  void updateSettings({ mcp: { ...settings, mode: m.value } })
+                }
+                className={`flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent ${
+                  selected ? "bg-accent" : ""
+                }`}
+              >
+                <Check
+                  className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                    selected ? "text-primary" : "opacity-0"
+                  }`}
+                />
+                <div className="space-y-0.5">
+                  <p className="text-sm font-medium leading-none">{m.label}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {m.description}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <div className="space-y-2">
         <Label>Tool Access</Label>

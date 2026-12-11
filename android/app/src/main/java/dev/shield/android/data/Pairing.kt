@@ -21,6 +21,20 @@ data class Pairing(
 ) {
     val hosts: List<String> get() = listOfNotNull(host, altHost).distinct()
 
+    /**
+     * Uses the addresses the PC gives now: a home address first, Tailscale
+     * as the fallback. A phone paired with only the Tailscale address gets
+     * the home one this way, so it can connect on Wi-Fi with Tailscale off.
+     */
+    fun following(lan: List<String>, tailscale: List<String>): Pairing {
+        val home = if (host in lan) host else altHost?.takeIf { it in lan } ?: lan.firstOrNull()
+        val far = listOf(altHost, host).firstOrNull { it != null && it in tailscale } ?: tailscale.firstOrNull()
+        val newHost = home ?: far ?: host
+        val newAlt = (if (home != null) far else null)?.takeIf { it != newHost }
+            ?: altHost?.takeIf { it != newHost && home == null && far == null }
+        return copy(host = newHost, altHost = newAlt)
+    }
+
     companion object {
         /** Reads `shield://pair?host=…&port=…&token=…&name=…&alt=…`; null if it isn't one. */
         fun parse(text: String): Pairing? {
