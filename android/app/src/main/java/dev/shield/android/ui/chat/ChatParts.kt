@@ -1,5 +1,8 @@
 package dev.shield.android.ui.chat
 
+import kotlin.math.PI
+import kotlin.math.sin
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import dev.shield.android.ui.theme.Glass
@@ -181,16 +184,30 @@ private fun ToolSteps(m: UiMessage) {
     }
 }
 
+/** Waiting for the first words: three dots hopping in a wave, nothing behind them */
 @Composable
 private fun Thinking() {
-    val pulse by rememberInfiniteTransition(label = "thinking").animateFloat(
-        0.35f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse",
+    val t by rememberInfiniteTransition(label = "thinking").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "wave",
     )
-    Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    val color = MaterialTheme.colorScheme.primary
+    // Room for the hop, so the dots never push the reply around
+    Row(
+        Modifier.padding(vertical = 4.dp).height(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
         repeat(3) { i ->
             Box(
-                Modifier.size(7.dp).alpha(if (i == 1) pulse else 1.35f - pulse)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+                Modifier.size(7.dp)
+                    .graphicsLayer {
+                        // Each dot a little after the one before; up for the first
+                        // half of its turn, resting for the rest
+                        val phase = ((t - i * 0.14f) % 1f + 1f) % 1f
+                        val hop = if (phase < 0.5f) sin(phase * 2f * PI.toFloat()) else 0f
+                        translationY = -hop * 9.dp.toPx()
+                    }
+                    .background(color, CircleShape),
             )
         }
     }
