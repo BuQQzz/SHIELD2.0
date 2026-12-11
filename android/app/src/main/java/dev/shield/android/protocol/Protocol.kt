@@ -203,6 +203,10 @@ data class SettingsSet(val requestId: String, val values: SettingsValues) : Fram
 @Serializable @SerialName("chat.mode.set")
 data class ChatModeSet(val requestId: String, val chatId: String, val permissionMode: PermissionMode) : Frame
 
+/** Asks the PC for a one-time code to pair another device; answered by [PairCode] */
+@Serializable @SerialName("pair.invite")
+data class PairInvite(val requestId: String) : Frame
+
 // ── PC → phone ──────────────────────────────────────────────────────────
 
 @Serializable @SerialName("model.status")
@@ -311,3 +315,7 @@ data class Settings(val requestId: String? = null, val values: SettingsValues) :
 /** A chat's mode changed, on either device */
 @Serializable @SerialName("chat.mode")
 data class ChatMode(val requestId: String? = null, val chatId: String, val permissionMode: PermissionMode) : Frame
+
+/** A one-time pairing link for another device, its QR code as a PNG data URL, and when it stops working */
+@Serializable @SerialName("pair.code")
+data class PairCode(val requestId: String, val uri: String, val qr: String, val expiresAt: String) : Frame

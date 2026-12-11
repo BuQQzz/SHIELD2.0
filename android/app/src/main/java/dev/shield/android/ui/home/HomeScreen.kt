@@ -133,6 +133,7 @@ fun HomeScreen(vm: ShieldViewModel) {
     val model by vm.model.collectAsState()
     val pairing by vm.pairing.collectAsState()
     val settings by vm.settings.collectAsState()
+    val invite by vm.invite.collectAsState()
     var draft by rememberSaveable { mutableStateOf("") }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
@@ -304,7 +305,13 @@ fun HomeScreen(vm: ShieldViewModel) {
             onDefaultMode = vm::setDefaultMode,
             onDismissError = vm::dismissSettingsError,
             onUnpair = vm::unpair,
-            onBack = { settingsOpen = false },
+            invite = invite,
+            onInvite = vm::inviteDevice,
+            onCloseInvite = vm::closeInvite,
+            onBack = {
+                vm.closeInvite()
+                settingsOpen = false
+            },
         )
     }
     }

@@ -62,6 +62,8 @@ export interface GatewayHost {
   toRenderer: (frame: PhoneFrame, connectionId: string) => boolean;
   listChats: (req: ChatsList, syncChats: boolean) => Promise<PcFrame>;
   getChat: (req: ChatGet) => Promise<PcFrame>;
+  /** A one-time pairing link and QR code, for a paired phone to show another device */
+  createInvite?: () => Promise<{ uri: string; qr: string; expiresAt: number } | { error: string }>;
   log?: (message: string) => void;
 }
 
@@ -315,6 +317,20 @@ export class GatewayServer {
         return this.sendTo(client, await this.safely(f.requestId, () => this.host.listChats(f, this.host.store.get().syncChats)));
       case "chat.get":
         return this.sendTo(client, await this.safely(f.requestId, () => this.host.getChat(f)));
+      case "pair.invite": {
+        const invite = await this.host.createInvite?.().catch(() => undefined);
+        if (!invite || "error" in invite) {
+          return this.fail(client, "internal", invite?.error ?? "SHIELD on the desktop couldn't make a pairing code.", f.requestId);
+        }
+        this.log(`${client.device?.name ?? "A phone"} made a code to pair another device`);
+        return this.sendTo(client, {
+          type: "pair.code",
+          requestId: f.requestId,
+          uri: invite.uri,
+          qr: invite.qr,
+          expiresAt: new Date(invite.expiresAt).toISOString(),
+        });
+      }
       case "settings.set": {
         const { syncChats, permissionMode } = f.values;
         let config = this.host.store.get();

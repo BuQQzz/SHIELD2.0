@@ -114,6 +114,8 @@ export interface ModelLoad { type: "model.load"; requestId: string; modelId: str
 export interface SettingsSet { type: "settings.set"; requestId: string; values: SettingsValues }
 /** Changes one chat's mode; answered by chat.mode */
 export interface ChatModeSet { type: "chat.mode.set"; requestId: string; chatId: string; permissionMode: PermissionMode }
+/** A paired phone asks for a one-time code to pair another device; answered by pair.code */
+export interface PairInvite { type: "pair.invite"; requestId: string }
 
 // ── PC → phone ──────────────────────────────────────────────────────────
 
@@ -195,6 +197,8 @@ export interface Models { type: "models"; requestId: string; items: ModelInfo[] 
 export interface Settings { type: "settings"; requestId?: string; values: SettingsValues }
 /** A chat's mode changed, on either device; to every client */
 export interface ChatMode { type: "chat.mode"; requestId?: string; chatId: string; permissionMode: PermissionMode }
+/** A one-time pairing link and its QR code (PNG data URL), for another device */
+export interface PairCode { type: "pair.code"; requestId: string; uri: string; qr: string; expiresAt: string }
 
 export type PhoneFrame =
   | Auth
@@ -209,6 +213,7 @@ export type PhoneFrame =
   | ModelLoad
   | SettingsSet
   | ChatModeSet
+  | PairInvite
   | Pong;
 
 export type PcFrame =
@@ -229,7 +234,8 @@ export type PcFrame =
   | Models
   | ModelStatus
   | Settings
-  | ChatMode;
+  | ChatMode
+  | PairCode;
 
 export type Frame = PhoneFrame | PcFrame;
 
@@ -239,5 +245,5 @@ export const FRAME_TYPES = [
   "approval.answer", "model.list", "model.load", "settings.set", "welcome",
   "error", "chats", "chat", "turn.started", "turn.token", "turn.tool",
   "turn.approval", "turn.approval.closed", "turn.stats", "turn.ended",
-  "models", "model.status", "settings", "chat.mode.set", "chat.mode",
+  "models", "model.status", "settings", "chat.mode.set", "chat.mode", "pair.invite", "pair.code",
 ] as const satisfies readonly Frame["type"][];

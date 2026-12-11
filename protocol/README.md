@@ -76,6 +76,15 @@ approval.answer ────────────▶
   the mode it started with. `settings.permissionMode` is the default a new
   chat starts with, and the mode of older chats that have none.
 
+## Pairing another device from a phone
+
+A paired phone sends `pair.invite`; the PC answers `pair.code` with a fresh
+one-time `shield://pair` link (the same kind the desktop's QR code holds), its
+QR code as a PNG data URL, and when it expires (10 minutes). The phone shows
+the code or shares the link. The new device pairs with the PC itself through
+the usual `hello`, so it gets its own key and its own entry in the desktop's
+device list; the inviting phone's key is never shared.
+
 ## Models
 
 `model.list` returns what's loaded and what's on disk (and whether each fits in

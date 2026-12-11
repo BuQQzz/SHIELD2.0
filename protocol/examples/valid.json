@@ -34,6 +34,8 @@
   { "name": "chat.mode.set", "message": { "type": "chat.mode.set", "requestId": "r9", "chatId": "c_42", "permissionMode": "plan" } },
   { "name": "chat.mode", "message": { "type": "chat.mode", "requestId": "r9", "chatId": "c_42", "permissionMode": "plan" } },
   { "name": "chat.mode from the desktop", "message": { "type": "chat.mode", "chatId": "c_41", "permissionMode": "auto" } },
+  { "name": "pair.invite", "message": { "type": "pair.invite", "requestId": "r10" } },
+  { "name": "pair.code", "message": { "type": "pair.code", "requestId": "r10", "uri": "shield://pair?host=192.168.1.20&port=8765&token=abc&name=PC", "qr": "data:image/png;base64,iVBORw0KGgo=", "expiresAt": "2026-12-11T18:10:00Z" } },
   { "name": "chat.send with a mode", "message": { "type": "chat.send", "requestId": "r10", "text": "Plan the cleanup first", "clientMessageId": "p_0003", "permissionMode": "plan" } },
   { "name": "chats with modes", "message": { "type": "chats", "requestId": "r11", "items": [ { "id": "c_42", "title": "Disk check", "updatedAt": "2026-12-09T19:44:00-05:00", "origin": "phone", "permissionMode": "plan" } ] } },
   { "name": "error busy", "message": { "type": "error", "requestId": "r5", "code": "busy", "message": "The desktop is running another reply. Try again when it finishes." } },

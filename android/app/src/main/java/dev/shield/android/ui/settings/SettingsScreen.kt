@@ -35,6 +35,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.QrCode2
+import dev.shield.android.chat.InvitePanel
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,6 +80,9 @@ fun SettingsScreen(
     onDefaultMode: (PermissionMode) -> Unit,
     onDismissError: () -> Unit,
     onUnpair: () -> Unit,
+    invite: InvitePanel,
+    onInvite: () -> Unit,
+    onCloseInvite: () -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -98,6 +103,25 @@ fun SettingsScreen(
             ) {
                 Section("This PC")
                 PcCard(conn, pairing)
+                Card(Modifier.alpha(if (conn is ConnState.Connected) 1f else 0.5f)) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable(enabled = conn is ConnState.Connected, onClick = onInvite)
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.QrCode2, null, tint = scheme.onSurfaceVariant)
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Pair another device", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Show a code your tablet or another phone can scan",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
 
                 AnimatedVisibility(settings.error != null, enter = glassPartIn(), exit = glassPartOut()) {
                     ErrorLine(settings.error.orEmpty(), onDismissError)
@@ -186,12 +210,14 @@ fun SettingsScreen(
         }
     }
 
+    if (invite.open) InviteSheet(invite, onNewCode = onInvite, onClose = onCloseInvite)
+
     if (confirmUnpair) {
         val pc = pairing?.pcName ?: "this PC"
         AlertDialog(
             onDismissRequest = { confirmUnpair = false },
             title = { Text("Unpair this phone?") },
-            text = { Text("SHIELD on this phone forgets $pc. To use it again, scan a new pairing code on the desktop: Settings, Phone.") },
+            text = { Text("SHIELD on this phone forgets $pc. To use it again, scan a new pairing code from the desktop (Settings, Phone) or from another paired device.") },
             confirmButton = {
                 TextButton(onClick = { confirmUnpair = false; onUnpair() }) { Text("Unpair", color = scheme.error) }
             },

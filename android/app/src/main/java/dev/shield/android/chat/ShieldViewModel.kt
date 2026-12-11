@@ -21,6 +21,8 @@ import dev.shield.android.protocol.ChatGet
 import dev.shield.android.protocol.ChatOrigin
 import dev.shield.android.protocol.ChatMode
 import dev.shield.android.protocol.ChatModeSet
+import dev.shield.android.protocol.PairCode
+import dev.shield.android.protocol.PairInvite
 import dev.shield.android.protocol.ChatSend
 import dev.shield.android.protocol.ChatSummary
 import dev.shield.android.protocol.Chats
@@ -115,6 +117,11 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     private var modeChange: Triple<String, String, PermissionMode?>? = null
     private var loadRequest: String? = null
 
+    /** A code for pairing another device, while its sheet is open */
+    private val _invite = MutableStateFlow(InvitePanel())
+    val invite: StateFlow<InvitePanel> = _invite.asStateFlow()
+    private var inviteRequest: String? = null
+
     init {
         connection.onPairingChanged = { moved -> viewModelScope.launch { pairings.save(moved) } }
         connectivity.registerDefaultNetworkCallback(onNetwork)
@@ -143,12 +150,27 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
                     is Models -> if (frame.requestId == modelsRequest) _model.update { it.copy(choices = frame.items) }
                     is SettingsFrame -> onSettings(frame)
                     is ChatMode -> onChatMode(frame)
+                    is PairCode -> if (frame.requestId == inviteRequest) {
+                        inviteRequest = null
+                        val png = frame.qr.substringAfter("base64,", "")
+                        val bytes = runCatching { android.util.Base64.decode(png, android.util.Base64.DEFAULT) }.getOrNull()
+                        _invite.update { it.copy(loading = false, uri = frame.uri, qr = bytes, expiresAt = frame.expiresAt, error = null) }
+                    }
                     is ErrorFrame -> when (frame.requestId) {
+                        // First: a pending request's id is null when there is none, and would match
+                        null -> _chat.update { it.apply(frame) }
+                        inviteRequest -> {
+                            inviteRequest = null
+                            // A desktop from before this feature doesn't know the frame
+                            val message = if (frame.code == dev.shield.android.protocol.ErrorCode.BadRequest) {
+                                "Update SHIELD on the PC to pair from here, or pair from the desktop: Settings, Phone."
+                            } else frame.message
+                            _invite.update { it.copy(loading = false, error = message) }
+                        }
                         modeChange?.first -> modeFailed(
                             // A desktop from before per-chat modes doesn't know the frame
                             if (frame.code == dev.shield.android.protocol.ErrorCode.BadRequest) "Update SHIELD on the PC to change a chat's approvals." else frame.message,
                         )
-                        null -> _chat.update { it.apply(frame) }
                         settingsRequest -> {
                             settingsRequest = null
                             _settings.update { it.failed(frame.message) }
@@ -212,6 +234,22 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun reconnect() = connection.reconnect()
+
+    /** Opens the sheet and asks the PC for a fresh one-time pairing code */
+    fun inviteDevice() {
+        val r = id()
+        inviteRequest = r
+        _invite.value = InvitePanel(open = true, loading = true)
+        if (!connection.send(PairInvite(r))) {
+            inviteRequest = null
+            _invite.value = InvitePanel(open = true, error = "Connect to your PC to pair another device.")
+        }
+    }
+
+    fun closeInvite() {
+        inviteRequest = null
+        _invite.value = InvitePanel()
+    }
 
     override fun onCleared() {
         connectivity.unregisterNetworkCallback(onNetwork)

@@ -16,6 +16,7 @@
     { "$ref": "#/$defs/modelLoad" },
     { "$ref": "#/$defs/settingsSet" },
     { "$ref": "#/$defs/chatModeSet" },
+    { "$ref": "#/$defs/pairInvite" },
 
     { "$ref": "#/$defs/authProof" },
     { "$ref": "#/$defs/welcome" },
@@ -30,6 +31,7 @@
     { "$ref": "#/$defs/turnApprovalClosed" },
     { "$ref": "#/$defs/turnStats" },
     { "$ref": "#/$defs/chatMode" },
+    { "$ref": "#/$defs/pairCode" },
     { "$ref": "#/$defs/turnEnded" },
     { "$ref": "#/$defs/models" },
     { "$ref": "#/$defs/modelStatus" },
@@ -280,6 +282,16 @@
         "permissionMode": { "$ref": "#/$defs/permissionMode" }
       }
     },
+    "pairInvite": {
+      "description": "Phone -> PC. A paired phone asks for a one-time pairing code to show another device. Answered by pair.code. The new device pairs with the PC itself and gets its own key; this phone's key is never shared.",
+      "type": "object",
+      "required": ["type", "requestId"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "pair.invite" },
+        "requestId": { "$ref": "#/$defs/requestId" }
+      }
+    },
 
     "welcome": {
       "description": "PC -> phone. Answers a valid hello. A bad token gets error unauthorized and the socket closes.",
@@ -512,6 +524,19 @@
         "requestId": { "$ref": "#/$defs/requestId" },
         "chatId": { "$ref": "#/$defs/id" },
         "permissionMode": { "$ref": "#/$defs/permissionMode" }
+      }
+    },
+    "pairCode": {
+      "description": "PC -> phone. Answers pair.invite: a one-time pairing link (the same shield://pair link as the desktop's QR code), its QR code as a PNG data URL, and when it stops working.",
+      "type": "object",
+      "required": ["type", "requestId", "uri", "qr", "expiresAt"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "pair.code" },
+        "requestId": { "$ref": "#/$defs/requestId" },
+        "uri": { "type": "string", "pattern": "^shield://pair\\?", "maxLength": 2048 },
+        "qr": { "type": "string", "pattern": "^data:image/png;base64,", "maxLength": 200000 },
+        "expiresAt": { "$ref": "#/$defs/timestamp" }
       }
     }
   }

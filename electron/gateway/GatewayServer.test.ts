@@ -36,6 +36,10 @@ function setup(rendererOpen = true) {
     },
     listChats: async (req) => ({ type: "chats", requestId: req.requestId, items: [] }),
     getChat: async (req) => ({ type: "error", requestId: req.requestId, code: "not_found", message: "gone" }),
+    createInvite: async () => {
+      const { token, expiresAt } = store.createPairingToken();
+      return { uri: `shield://pair?host=192.168.1.20&port=8765&token=${token}`, qr: "data:image/png;base64,AAAA", expiresAt };
+    },
     log: () => {},
   });
   return { store, toRenderer, server };
@@ -133,6 +137,34 @@ describe("GatewayServer", () => {
     expect(await c.next()).toEqual({ type: "chat.mode", requestId: "r1", chatId: "c_1", permissionMode: "plan" });
     c.ws.close();
     await server.stop();
+  });
+
+  it("gives a paired phone a one-time code that pairs another device on its own key", async () => {
+    const { store, server } = setup();
+    await server.start(PORT);
+    const { token } = store.createPairingToken();
+    const phone = await connect();
+    phone.ws.send(hello(token));
+    await phone.next();
+    phone.ws.send(JSON.stringify({ type: "pair.invite", requestId: "r1" }));
+    const code = await phone.next();
+    expect(code).toMatchObject({ type: "pair.code", requestId: "r1", qr: "data:image/png;base64,AAAA" });
+    if (code.type !== "pair.code") throw new Error("no code");
+    expect(Date.parse(code.expiresAt)).toBeGreaterThan(Date.now());
+    const invited = new URL(code.uri.replace("shield://", "http://x/")).searchParams.get("token")!;
+    expect(invited).not.toBe(token);
+    const tablet = await connect();
+    tablet.ws.send(hello(invited));
+    expect(await tablet.next()).toMatchObject({ type: "welcome" });
+    expect(store.get().devices).toHaveLength(2);
+    // The code is now that device's key, not a way to pair a third
+    const again = await connect();
+    again.ws.send(hello(invited));
+    expect(await again.next()).toMatchObject({ type: "welcome" });
+    expect(store.get().devices).toHaveLength(2);
+    phone.ws.close();
+    tablet.ws.close();
+    again.ws.close();
   });
 
   it("rejects a malformed frame with the request id", async () => {

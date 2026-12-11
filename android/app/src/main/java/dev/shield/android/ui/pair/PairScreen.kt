@@ -67,7 +67,7 @@ fun PairScreen(onLink: (String) -> Boolean, refused: String? = null) {
                 Text("Pair with your PC", style = MaterialTheme.typography.headlineMedium, color = scheme.onBackground)
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "On your PC, open SHIELD, then Settings, Phone. Turn it on and tap Show pairing code.",
+                    "On your PC, open SHIELD, then Settings, Phone. Turn it on and tap Show pairing code. Or, on a device that's already paired, open Settings and tap Pair another device.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

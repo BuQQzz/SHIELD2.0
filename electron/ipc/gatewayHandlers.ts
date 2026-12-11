@@ -38,6 +38,21 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
 
   const isChat = (kind: string | undefined) => !kind || kind === "chat";
 
+  /** A one-time pairing link and QR code: this PC's home address (or the one asked for), with Tailscale as the alternative */
+  const createPairing = async (address?: string) => {
+    const config = store.get();
+    const addresses = localAddresses();
+    const host = address && addresses.some((a) => a.address === address) ? address : addresses[0]?.address;
+    if (!host) return { error: "This PC has no home network address. Connect it to Wi-Fi or Ethernet." };
+    const { token, expiresAt } = store.createPairingToken();
+    const params = new URLSearchParams({ host, port: String(config.port), token, name: os.hostname() });
+    const tailscale = addresses.find((a) => a.kind === "tailscale" && a.address !== host);
+    if (tailscale) params.set("alt", tailscale.address);
+    const uri = `shield://pair?${params.toString()}`;
+    const qr = await QRCode.toDataURL(uri, { errorCorrectionLevel: "M", margin: 1, width: 280 });
+    return { uri, qr, host, expiresAt };
+  };
+
   const server = new GatewayServer({
     store,
     pcName: os.hostname(),
@@ -98,6 +113,7 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
         messages,
       };
     },
+    createInvite: () => createPairing(),
   });
 
   // The PC must not sleep while a phone may need it
@@ -168,19 +184,7 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
   });
 
   /** A QR code for pairing a phone: address, port and a one-time token */
-  ipcMain.handle("gateway:create-pairing", async (_e, address?: string) => {
-    const config = store.get();
-    const addresses = localAddresses();
-    const host = address && addresses.some((a) => a.address === address) ? address : addresses[0]?.address;
-    if (!host) return { error: "This PC has no home network address. Connect it to Wi-Fi or Ethernet." };
-    const { token, expiresAt } = store.createPairingToken();
-    const params = new URLSearchParams({ host, port: String(config.port), token, name: os.hostname() });
-    const tailscale = addresses.find((a) => a.kind === "tailscale" && a.address !== host);
-    if (tailscale) params.set("alt", tailscale.address);
-    const uri = `shield://pair?${params.toString()}`;
-    const qr = await QRCode.toDataURL(uri, { errorCorrectionLevel: "M", margin: 1, width: 280 });
-    return { uri, qr, host, expiresAt };
-  });
+  ipcMain.handle("gateway:create-pairing", (_e, address?: string) => createPairing(address));
 
   /** Open or reconnect Tailscale so the phone can reach this PC away from home */
   ipcMain.handle("gateway:start-tailscale", async () => {
