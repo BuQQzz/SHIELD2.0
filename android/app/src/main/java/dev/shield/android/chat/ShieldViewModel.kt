@@ -67,6 +67,9 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     private val _chat = MutableStateFlow(ChatState())
     val chat: StateFlow<ChatState> = _chat.asStateFlow()
 
+    /** Notifications for a reply written while SHIELD is in the background */
+    private val notifier = TurnNotifier(app, viewModelScope, chat)
+
     private val _chats = MutableStateFlow<List<ChatSummary>>(emptyList())
     val chats: StateFlow<List<ChatSummary>> = _chats.asStateFlow()
 
@@ -235,6 +238,30 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 
     fun reconnect() = connection.reconnect()
 
+    /** Buttons on the notifications, sent through this connection */
+    private val actions = object : NotificationActions.Handler {
+        override fun reply(chatId: String, text: String): Boolean {
+            val c = _chat.value
+            if (c.chatId != chatId || c.busy || conn.value !is ConnState.Connected) return false
+            send(text)
+            notifier.repliedFromNotification(_chat.value)
+            return true
+        }
+
+        override fun approve(approvalId: String, allow: Boolean): Boolean {
+            if (_chat.value.approval?.approvalId != approvalId) return false
+            return connection.send(ApprovalAnswer(approvalId, if (allow) ApprovalDecision.AllowOnce else ApprovalDecision.Deny))
+        }
+    }.also { NotificationActions.handler = it }
+
+    /** The app came on screen or left it: decides whether a finished reply gets a notification */
+    fun setForeground(on: Boolean) = notifier.setForeground(on)
+
+    /** From a notification: the chat it was about, unless it's already open */
+    fun openFromNotification(chatId: String?) {
+        if (chatId != null && chatId != _chat.value.chatId) openChat(chatId)
+    }
+
     /** Opens the sheet and asks the PC for a fresh one-time pairing code */
     fun inviteDevice() {
         val r = id()
@@ -252,6 +279,8 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        if (NotificationActions.handler === actions) NotificationActions.handler = null
+        TurnService.stop(getApplication())
         connectivity.unregisterNetworkCallback(onNetwork)
         connectivity.unregisterNetworkCallback(onWifi)
     }

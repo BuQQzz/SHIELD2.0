@@ -1,5 +1,12 @@
 package dev.shield.android.ui.home
 
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import dev.shield.android.protocol.PermissionMode
 import dev.shield.android.ui.settings.SettingsScreen
 import androidx.compose.material.icons.rounded.Settings
@@ -147,6 +154,13 @@ fun HomeScreen(vm: ShieldViewModel) {
         if (drawer.currentValue == DrawerValue.Open) vm.refreshChats()
     }
     val springs = rememberKeyboardSprings()
+    val context = LocalContext.current
+    // While a reply runs, back puts SHIELD in the background instead of
+    // closing it, so the reply keeps coming (and notifies when it's done).
+    // Declared first, so the drawer and sheets still take back before it.
+    BackHandler(enabled = chat.busy) { (context as? Activity)?.moveTaskToBack(true) }
+    // Asked once, on the first send: the finished-reply notifications need it
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
@@ -285,6 +299,9 @@ fun HomeScreen(vm: ShieldViewModel) {
                         busy = chat.busy,
                         enabled = conn is ConnState.Connected,
                         onSend = {
+                            if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                             vm.send(draft)
                             draft = ""
                         },

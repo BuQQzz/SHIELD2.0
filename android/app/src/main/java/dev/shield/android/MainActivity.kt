@@ -15,6 +15,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import dev.shield.android.chat.ShieldViewModel
+import dev.shield.android.chat.TurnNotifier
 import dev.shield.android.data.ConnState
 import dev.shield.android.ui.home.HomeScreen
 import dev.shield.android.ui.pair.PairScreen
@@ -59,12 +60,26 @@ class MainActivity : ComponentActivity() {
         handleLink(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        vm.setForeground(true)
+    }
+
+    override fun onStop() {
+        vm.setForeground(false)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         vm.reconnect() // back from the background: don't wait for the next retry
     }
 
     private fun handleLink(intent: Intent?) {
+        if (intent?.action == TurnNotifier.ACTION_OPEN_CHAT) {
+            vm.openFromNotification(intent.getStringExtra(TurnNotifier.EXTRA_CHAT_ID))
+            return
+        }
         val data = intent?.data ?: return
         if (data.scheme == "shield") vm.pair(data.toString())
     }
