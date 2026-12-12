@@ -2,6 +2,10 @@ package dev.shield.android.chat
 
 import dev.shield.android.data.Pairing
 import dev.shield.android.protocol.ApprovalKind
+import dev.shield.android.protocol.Chat
+import dev.shield.android.protocol.ChatOrigin
+import dev.shield.android.protocol.ChatSummary
+import dev.shield.android.protocol.Message
 import dev.shield.android.protocol.ClosedBy
 import dev.shield.android.protocol.ClosedDecision
 import dev.shield.android.protocol.ErrorCode
@@ -27,6 +31,52 @@ class ChatStateTest {
     private fun started(): ChatState = ChatState()
         .sent("r1", "u1", "What's big on D?")
         .apply(TurnStarted("r1", "c1", "t1", "t1-user", "t1-reply"))
+
+    @Test
+    fun aChatReadJustBeforeASendKeepsTheNewQuestionAndItsReply() {
+        val summary = ChatSummary("c1", "Wi-Fi", "2026-12-11T19:20:00Z", ChatOrigin.Phone)
+        val before = listOf(
+            Message("m1", Role.User, "Tips for Wi-Fi?", "2026-12-11T19:20:00Z"),
+            Message("m2", Role.Assistant, "Move the router.", "2026-12-11T19:20:05Z"),
+        )
+        // Reconnecting rereads the chat; the send goes out right after, and
+        // the PC's answer to the reread lands once the send is under way
+        var s = ChatState(chatId = "c1").apply(Chat("g1", summary, before))
+            .sent("r2", "u2", "Make it one sentence")
+            .apply(Chat("g2", summary, before))
+        assertEquals(listOf("Tips for Wi-Fi?", "Move the router.", "Make it one sentence", ""), s.messages.map { it.text })
+        s = s.apply(TurnStarted("r2", "c1", "t2", "t2-user", "t2-reply"))
+            .apply(TurnToken("t2", 0, "Place it high."))
+            .apply(TurnEnded("t2", TurnOutcome.Done))
+        assertFalse(s.busy)
+        assertEquals(listOf("Tips for Wi-Fi?", "Move the router.", "Make it one sentence", "Place it high."), s.messages.map { it.text })
+
+        // A reread mid-turn that already has the question, under the PC's id
+        val mid = ChatState(chatId = "c1").apply(Chat("g1", summary, before))
+            .sent("r3", "u3", "Shorter")
+            .apply(TurnStarted("r3", "c1", "t3", "t3-user", "t3-reply"))
+            .apply(TurnToken("t3", 0, "Hi"))
+            .apply(Chat("g3", summary, before + Message("t3-user", Role.User, "Shorter", "2026-12-11T19:22:00Z")))
+        assertEquals(listOf("Tips for Wi-Fi?", "Move the router.", "Shorter", "Hi"), mid.messages.map { it.text })
+
+        // Not busy: the PC's copy as it is
+        val idle = ChatState(chatId = "c1").apply(Chat("g4", summary, before))
+        assertEquals(2, idle.messages.size)
+    }
+
+    @Test
+    fun newChatWaitsForTheRunningReplyAndSaysSo() {
+        val running = started()
+        val pressed = running.startNew()
+        assertEquals("c1", pressed.chatId)
+        assertTrue(pressed.busy)
+        assertEquals(ChatState.NEW_CHAT_WHILE_BUSY, pressed.notice)
+
+        val done = running.apply(TurnEnded("t1", TurnOutcome.Done)).startNew()
+        assertNull(done.chatId)
+        assertTrue(done.messages.isEmpty())
+        assertNull(done.notice)
+    }
 
     @Test
     fun streamsTextToolsAndEnds() {

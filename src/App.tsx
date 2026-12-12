@@ -823,16 +823,37 @@ function App() {
   // folder picked for its first session
   const handleNewSession = useCallback(
     async (projectId?: string) => {
-      const project = projectId
-        ? useProjectStore.getState().projects.find((p) => p.id === projectId)
-        : undefined;
+      // No project picked: stay in the open code session's folder. Asking for
+      // a folder every time opened a picker that was easy to miss, and the
+      // button seemed to do nothing (2026-12-11)
+      const here =
+        !projectId &&
+        currentConversation?.kind === "code" &&
+        currentConversation.folder
+          ? currentConversation
+          : undefined;
+      const project =
+        (projectId ?? here?.projectId)
+          ? useProjectStore
+              .getState()
+              .projects.find((p) => p.id === (projectId ?? here?.projectId))
+          : undefined;
       const folder =
-        project?.folder ?? (await window.electronAPI.mcp.chooseWorkspace());
+        project?.folder ??
+        here?.folder ??
+        (await window.electronAPI.mcp.chooseWorkspace());
       if (!folder) return;
       if (project && !project.folder) {
         await useProjectStore.getState().updateProject(project.id, { folder });
       }
       if (currentConversation?.messages.length) await saveCurrentConversation();
+      // A new session in the same folder keeps Team on, like the permission
+      // mode would: turning it on again for every session was easy to miss
+      // (2026-12-11, the agents never ran)
+      const sameFolderTeam =
+        currentConversation?.kind === "code" &&
+        currentConversation.folder === folder &&
+        !!currentConversation.team;
       // The new session first; the effect above then applies its folder.
       // Applied here first, while the previous session was still open, the
       // effect switched back to that session's folder and then forward
@@ -842,6 +863,10 @@ function App() {
         kind: "code",
         folder,
         projectId: project?.id,
+        team: sameFolderTeam,
+        teamOverride: sameFolderTeam
+          ? currentConversation?.teamOverride
+          : undefined,
       });
       setMessages([]);
       await clearHistory();

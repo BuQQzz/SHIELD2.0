@@ -2,6 +2,7 @@ import { BrowserWindow } from "electron";
 import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs";
+import { shouldRetryLoad } from "./loadRetry";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -64,6 +65,27 @@ export function createMainWindow(): BrowserWindow {
     // dist folder is at app.asar/dist/
     mainWindow.loadFile(path.join(__dirname, "../dist/index.html"));
   }
+
+  // A network change while the page loads (Tailscale or a VPN connecting at
+  // start-up) aborts the load with ERR_NETWORK_CHANGED and leaves the window
+  // blank. Load it again, a few times at most.
+  let loadRetries = 0;
+  mainWindow.webContents.on(
+    "did-fail-load",
+    (_event, code, description, url, isMainFrame) => {
+      if (!shouldRetryLoad(code, isMainFrame, loadRetries)) return;
+      loadRetries++;
+      console.warn(
+        `[main] Page load failed (${description}, ${code}); loading ${url} again`
+      );
+      setTimeout(() => {
+        if (!mainWindow.isDestroyed()) mainWindow.webContents.reload();
+      }, 500 * loadRetries);
+    }
+  );
+  mainWindow.webContents.on("did-finish-load", () => {
+    loadRetries = 0;
+  });
 
   mainWindow.on("ready-to-show", () => {
     mainWindow.show();

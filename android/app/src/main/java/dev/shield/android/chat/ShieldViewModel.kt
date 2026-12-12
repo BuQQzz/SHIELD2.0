@@ -335,10 +335,7 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         connection.send(ApprovalAnswer(a.approvalId, if (allow) ApprovalDecision.AllowOnce else ApprovalDecision.Deny))
     }
 
-    fun newChat() {
-        if (_chat.value.busy) return
-        _chat.value = ChatState()
-    }
+    fun newChat() = _chat.update { it.startNew() }
 
     fun openChat(chatId: String) {
         if (_chat.value.busy && _chat.value.chatId != chatId) return
