@@ -53,6 +53,7 @@ describe("TailscaleWatcher", () => {
         paths,
         run: vi.fn().mockResolvedValue(status(state)),
         open,
+        isTrayRunning: async () => false,
         intervalMs: 1000,
       });
       w.watch();
@@ -60,6 +61,59 @@ describe("TailscaleWatcher", () => {
       w.unwatch();
       expect(open, state).toHaveBeenCalledTimes(opens);
     }
+  });
+
+  it("doesn't open the tray app when the check fails or times out", async () => {
+    vi.useFakeTimers();
+    const open = vi.fn();
+    const w = new TailscaleWatcher({
+      paths,
+      run: vi.fn().mockRejectedValue(new Error("timed out")),
+      open,
+      isTrayRunning: async () => false,
+      intervalMs: 1000,
+    });
+    w.watch();
+    await vi.advanceTimersByTimeAsync(5000);
+    w.unwatch();
+    expect(w.status.state).toBe("not-started");
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("opens the tray app once the service answers idle after failed checks", async () => {
+    vi.useFakeTimers();
+    const open = vi.fn();
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("timed out"))
+      .mockResolvedValue(status("NoState"));
+    const w = new TailscaleWatcher({
+      paths,
+      run,
+      open,
+      isTrayRunning: async () => false,
+      intervalMs: 1000,
+    });
+    w.watch();
+    await vi.advanceTimersByTimeAsync(5000);
+    w.unwatch();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't open the tray app a second time when it's already running", async () => {
+    vi.useFakeTimers();
+    const open = vi.fn();
+    const w = new TailscaleWatcher({
+      paths,
+      run: vi.fn().mockResolvedValue(status("NoState")),
+      open,
+      isTrayRunning: async () => true,
+      intervalMs: 1000,
+    });
+    w.watch();
+    await vi.advanceTimersByTimeAsync(5000);
+    w.unwatch();
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("reconnects a turned-off Tailscale with `tailscale up` on request", async () => {

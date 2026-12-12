@@ -30,7 +30,14 @@ interface ConversationState {
   createNewConversation: (
     title?: string,
     modelId?: string,
-    session?: { kind: ConversationKind; folder?: string; projectId?: string }
+    session?: {
+      kind: ConversationKind;
+      folder?: string;
+      projectId?: string;
+      /** Start with Team on (a new session in the folder of a Team session) */
+      team?: boolean;
+      teamOverride?: string;
+    }
   ) => void;
   /** Puts a conversation under a project, or out of any (null) */
   moveToProject: (
@@ -84,6 +91,10 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       permissionMode: useSettingsStore.getState().settings.mcp?.mode ?? "ask",
       ...(session ? { kind: session.kind, folder: session.folder } : {}),
       ...(session?.projectId ? { projectId: session.projectId } : {}),
+      ...(session?.team ? { team: true } : {}),
+      ...(session?.team && session.teamOverride
+        ? { teamOverride: session.teamOverride }
+        : {}),
     };
     set({ currentConversation: newConversation });
   },

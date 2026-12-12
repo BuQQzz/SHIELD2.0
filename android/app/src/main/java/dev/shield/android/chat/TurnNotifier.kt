@@ -100,7 +100,8 @@ class TurnNotifier(
     private fun onChange(prev: ChatState, now: ChatState, fg: Boolean) {
         if (now.busy && !running) {
             running = TurnService.start(context, ongoing(now))
-        } else if (now.busy && running && (prev.approval == null) != (now.approval == null)) {
+        } else if (now.busy && running && (!prev.busy || (prev.approval == null) != (now.approval == null))) {
+            // Also when a send from the notification starts: "Sending…" gives way
             manager.notify(ONGOING_ID, ongoing(now).also { TurnService.current = it })
         }
         if (!now.busy && running && !holding) {

@@ -101,10 +101,25 @@ const openDetached = (file: string) => {
   child.unref();
 };
 
+/** Whether the Windows tray app is already running */
+const trayRunning = (): Promise<boolean> =>
+  new Promise((resolve) => {
+    if (process.platform !== "win32") return resolve(false);
+    execFile(
+      "tasklist",
+      ["/FI", "IMAGENAME eq tailscale-ipn.exe", "/NH"],
+      { timeout: 5000, windowsHide: true },
+      (error, stdout) =>
+        resolve(!error && /tailscale-ipn\.exe/i.test(stdout ?? ""))
+    );
+  });
+
 export interface TailscaleWatcherOptions {
   paths?: TailscalePaths;
   run?: Run;
   open?: (file: string) => void;
+  /** Whether the tray app is already running; it isn't opened twice */
+  isTrayRunning?: () => Promise<boolean>;
   /** How often to check while watching */
   intervalMs?: number;
   onChange?: (status: TailscaleStatus) => void;
@@ -114,17 +129,21 @@ export class TailscaleWatcher {
   private readonly paths: TailscalePaths;
   private readonly run: Run;
   private readonly open: (file: string) => void;
+  private readonly isTrayRunning: () => Promise<boolean>;
   private readonly intervalMs: number;
   private readonly onChange?: (status: TailscaleStatus) => void;
   private timer: NodeJS.Timeout | null = null;
   private current: TailscaleStatus;
   private autoStarted = false;
   private checking: Promise<TailscaleStatus> | null = null;
+  /** The last check got an answer from the service (not an error or timeout) */
+  private answered = false;
 
   constructor(options: TailscaleWatcherOptions = {}) {
     this.paths = options.paths ?? findTailscale();
     this.run = options.run ?? runFile;
     this.open = options.open ?? openDetached;
+    this.isTrayRunning = options.isTrayRunning ?? trayRunning;
     this.intervalMs = options.intervalMs ?? 20_000;
     this.onChange = options.onChange;
     this.current = {
@@ -141,7 +160,10 @@ export class TailscaleWatcher {
   watch(): void {
     if (this.timer || !this.paths.cli) return;
     void this.check().then((s) => this.maybeAutoStart(s));
-    this.timer = setInterval(() => void this.check(), this.intervalMs);
+    this.timer = setInterval(
+      () => void this.check().then((s) => this.maybeAutoStart(s)),
+      this.intervalMs
+    );
   }
 
   unwatch(): void {
@@ -156,11 +178,18 @@ export class TailscaleWatcher {
       "--json",
       "--peers=false",
     ])
-      .then((out) =>
-        toState((JSON.parse(out) as { BackendState?: string }).BackendState)
-      )
-      // The CLI is there but the service doesn't answer
-      .catch(() => "not-started" as const)
+      .then((out) => {
+        const state = toState(
+          (JSON.parse(out) as { BackendState?: string }).BackendState
+        );
+        this.answered = true;
+        return state;
+      })
+      // The CLI is there but the service doesn't answer, or not in time
+      .catch(() => {
+        this.answered = false;
+        return "not-started" as const;
+      })
       .then((state) => this.set(state))
       .finally(() => {
         this.checking = null;
@@ -204,10 +233,18 @@ export class TailscaleWatcher {
     return s;
   }
 
-  private maybeAutoStart(s: TailscaleStatus): void {
+  /**
+   * Opens the tray app only when the service itself says it's idle. A check
+   * that failed or timed out (common while Windows is still starting up)
+   * proves nothing, and opening the tray app while Tailscale is connecting
+   * changes the network under SHIELD's window as it loads.
+   */
+  private async maybeAutoStart(s: TailscaleStatus): Promise<void> {
     if (this.autoStarted || s.state !== "not-started" || !this.paths.tray)
       return;
+    if (!this.answered) return;
     this.autoStarted = true;
+    if (await this.isTrayRunning()) return;
     console.log(
       "[tailscale] idle after start-up; opening the tray app so the phone can connect"
     );

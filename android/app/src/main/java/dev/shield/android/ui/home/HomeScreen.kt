@@ -89,6 +89,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -381,8 +382,16 @@ private fun TopBar(
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                     onNewChat()
                 },
-                enabled = newChat && springs.keyboard,
-            ) { Icon(Icons.Rounded.Edit, contentDescription = "New chat") }
+                // Pressable while a reply runs, so it can say why it waits
+                enabled = springs.keyboard,
+            ) {
+                // Dimmed while a reply runs, like the button beside the message box
+                Icon(
+                    Icons.Rounded.Edit,
+                    contentDescription = "New chat",
+                    tint = if (newChat) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         hosts()
     }
@@ -546,7 +555,8 @@ private fun Composer(
                 haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                 onNewChat()
             },
-            enabled = !busy && !keyboard,
+            // Pressable while a reply runs, so it can say why it waits
+            enabled = !keyboard,
             shape = CircleShape,
             color = card,
             contentColor = if (busy) scheme.onSurfaceVariant else scheme.onSurface,
