@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-12
+
+Fixes for bugs found while recording the 0.5.1 videos.
+
+### Fixed
+
+- **Blank window at start-up.** SHIELD opened the Tailscale tray app when a status check failed or timed out, even with Tailscale connecting, and the network change blanked the window as it loaded. It now opens the tray only when Tailscale says it's idle and the tray isn't running, and the window loads again if a network change interrupts it.
+- **Phone: a reply from the notification showed no answer.** After the connection had dropped in the background, the chat reread on reconnecting could replace the reply under way, so the answer went onto the previous one or never showed. The ongoing notification also moves on from "Sending…".
+- **Phone: new chat did nothing while a reply was running**, so the next message went into the old chat. It now says why it waits.
+- **New session in Code** starts at once in the open session's folder, with Team still on if it was, instead of opening a folder picker that was easy to miss.
+
 ## [0.5.1] - 2026-12-11
 
 The hosted-model and agent work since 0.4.1, which 0.5.0 left out.
