@@ -197,6 +197,7 @@ Electron 40 · React 19 · TypeScript · Vite 7 · Tailwind CSS 4 · shadcn/ui �
 ## Documentation
 
 - [Changelog](CHANGELOG.md)
+- [Design](docs/DESIGN.md)
 - [Agent architecture](docs/SHIELD_AGENT_ARCHITECTURE.md)
 - [Agent benchmark](docs/testing/AGENT_BENCHMARK.md)
 - [Windows build](docs/WINDOWS_BUILD.md)
