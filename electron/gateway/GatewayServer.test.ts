@@ -96,6 +96,27 @@ const hello = (token: string) =>
     device: { name: "Pixel", appVersion: "0.1.0" },
   });
 
+const approval = (approvalId: string) =>
+  ({
+    type: "turn.approval",
+    turnId: "t1",
+    approvalId,
+    toolCallId: "tc1",
+    kind: "command",
+    title: "Run a command",
+    detail: "rm build/out.txt",
+  }) as const;
+
+const started = () =>
+  ({
+    type: "turn.started",
+    requestId: "r1",
+    chatId: "chat1",
+    turnId: "t1",
+    userMessageId: "u1",
+    assistantMessageId: "a1",
+  }) as const;
+
 describe("GatewayServer", () => {
   it("welcomes a paired phone and answers ping", async () => {
     const { store, server } = setup();
@@ -378,5 +399,142 @@ describe("GatewayServer", () => {
     later.ws.send(JSON.stringify({ type: "ping", requestId: "p" }));
     expect(await later.next()).toEqual({ type: "pong", requestId: "p" });
     later.ws.close();
+  });
+
+  it("streams a turn to every paired phone, and a reply to one goes only to it", async () => {
+    const { store, server, toRenderer } = setup();
+    await server.start(PORT);
+    const a = await connect();
+    a.ws.send(hello(store.createPairingToken().token));
+    await a.next();
+    const b = await connect();
+    b.ws.send(hello(store.createPairingToken().token));
+    await b.next();
+
+    const token = {
+      type: "turn.token",
+      turnId: "t1",
+      seq: 0,
+      text: "Hi",
+    } as const;
+    server.send(token);
+    expect(await a.next()).toEqual(token);
+    expect(await b.next()).toEqual(token);
+
+    // An answer to one phone's request reaches that phone only
+    a.ws.send(
+      JSON.stringify({
+        type: "chat.send",
+        requestId: "r1",
+        clientMessageId: "m1",
+        text: "hi",
+      })
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    const aId = toRenderer[0]!.connectionId;
+    server.send({ type: "pong", requestId: "only-a" }, aId);
+    b.ws.send(JSON.stringify({ type: "ping", requestId: "b" }));
+    expect(await b.next()).toEqual({ type: "pong", requestId: "b" });
+    expect(await a.next()).toEqual({ type: "pong", requestId: "only-a" });
+    a.ws.close();
+    b.ws.close();
+  });
+
+  it("asks every phone to approve, passes the answer on and closes the card everywhere", async () => {
+    const { store, server, toRenderer } = setup();
+    await server.start(PORT);
+    const a = await connect();
+    a.ws.send(hello(store.createPairingToken().token));
+    await a.next();
+    const b = await connect();
+    b.ws.send(hello(store.createPairingToken().token));
+    await b.next();
+
+    server.send(approval("a_1"));
+    expect(await a.next()).toEqual(approval("a_1"));
+    expect(await b.next()).toEqual(approval("a_1"));
+
+    const answer = {
+      type: "approval.answer",
+      approvalId: "a_1",
+      decision: "allow_once",
+    };
+    a.ws.send(JSON.stringify(answer));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(toRenderer.map((t) => t.frame)).toEqual([answer]);
+
+    const closed = {
+      type: "turn.approval.closed",
+      approvalId: "a_1",
+      decision: "allow_once",
+      by: "phone",
+    } as const;
+    server.send(closed);
+    expect(await a.next()).toEqual(closed);
+    expect(await b.next()).toEqual(closed);
+    a.ws.close();
+    b.ws.close();
+  });
+
+  it("gives a phone back mid-turn the approvals it missed", async () => {
+    const { store, server } = setup();
+    await server.start(PORT);
+    const { token } = store.createPairingToken();
+    server.setRendererState({ activeTurn: { chatId: "chat1", turnId: "t1" } });
+    server.send(started());
+
+    // Nobody connected: an approval is asked, then answered on the desktop,
+    // then a second one is asked. Nothing throws or waits on the phone.
+    server.send(approval("a_1"));
+    server.send({
+      type: "turn.approval.closed",
+      approvalId: "a_1",
+      decision: "deny",
+      by: "desktop",
+    });
+    server.send(approval("a_2"));
+
+    const back = await connect();
+    back.ws.send(hello(token));
+    expect(await back.next()).toMatchObject({ type: "welcome" });
+    // The closed one first, so a card the phone still shows goes away, then the open one
+    expect(await back.next()).toEqual({
+      type: "turn.approval.closed",
+      approvalId: "a_1",
+      decision: "deny",
+      by: "desktop",
+    });
+    expect(await back.next()).toEqual(approval("a_2"));
+    back.ws.close();
+
+    // Answered: a phone back after that gets only the closing
+    server.send({
+      type: "turn.approval.closed",
+      approvalId: "a_2",
+      decision: "allow_once",
+      by: "desktop",
+    });
+    const again = await connect();
+    again.ws.send(hello(token));
+    await again.next();
+    expect(await again.next()).toMatchObject({ approvalId: "a_1" });
+    expect(await again.next()).toMatchObject({
+      type: "turn.approval.closed",
+      approvalId: "a_2",
+    });
+    again.ws.send(JSON.stringify({ type: "ping", requestId: "p" }));
+    expect(await again.next()).toEqual({ type: "pong", requestId: "p" });
+    again.ws.close();
+
+    // A new turn starts clean
+    server.send({ type: "turn.ended", turnId: "t1", outcome: "done" });
+    server.setRendererState({ activeTurn: { chatId: "chat1", turnId: "t2" } });
+    server.send({ ...started(), turnId: "t2", requestId: "r2" });
+    const fresh = await connect();
+    fresh.ws.send(hello(token));
+    await fresh.next();
+    fresh.ws.send(JSON.stringify({ type: "ping", requestId: "p" }));
+    expect(await fresh.next()).toEqual({ type: "pong", requestId: "p" });
+    fresh.ws.close();
   });
 });

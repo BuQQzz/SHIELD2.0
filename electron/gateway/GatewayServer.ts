@@ -30,6 +30,23 @@ import { PROTOCOL_VERSION } from "./protocol";
 import { isAllowedRemote } from "./network";
 import type { PairedDevice, PairingStore } from "./pairing";
 
+interface LiveTurn {
+  turnId: string;
+  text: string;
+  tools: Map<string, Extract<PcFrame, { type: "turn.tool" }>>;
+  /** The approval waiting for an answer, if any */
+  approval?: Extract<PcFrame, { type: "turn.approval" }>;
+  /** Approvals answered during this turn, so a phone that missed it can close its card */
+  closed: Extract<PcFrame, { type: "turn.approval.closed" }>[];
+}
+
+const newLive = (turnId: string): LiveTurn => ({
+  turnId,
+  text: "",
+  tools: new Map(),
+  closed: [],
+});
+
 const HELLO_TIMEOUT_MS = 5_000;
 const HEARTBEAT_MS = 20_000;
 const MISSED_PONGS_ALLOWED = 3;
@@ -92,15 +109,11 @@ export class GatewayServer {
   private lastError?: string;
   private state: RendererState = { model: { state: "none" } };
   /**
-   * The running turn as the phones have seen it: its reply text and tool
-   * steps, resent to a phone that reconnects mid-turn so it has what it
-   * missed while away.
+   * The running turn as the phones have seen it: its reply text, tool
+   * steps and approvals, resent to a phone that reconnects mid-turn so it
+   * has what it missed while away.
    */
-  private live?: {
-    turnId: string;
-    text: string;
-    tools: Map<string, Extract<PcFrame, { type: "turn.tool" }>>;
-  };
+  private live?: LiveTurn;
   private readonly validate;
 
   constructor(private readonly host: GatewayHost) {
@@ -326,6 +339,8 @@ export class GatewayServer {
     const live = this.live;
     if (!live || live.turnId !== this.state.activeTurn?.turnId) return;
     for (const tool of live.tools.values()) this.sendTo(client, tool);
+    for (const closed of live.closed) this.sendTo(client, closed);
+    if (live.approval) this.sendTo(client, live.approval);
     if (live.text)
       this.sendTo(client, {
         type: "turn.token",
@@ -340,16 +355,27 @@ export class GatewayServer {
   private track(frame: PcFrame): void {
     switch (frame.type) {
       case "turn.started":
-        this.live = { turnId: frame.turnId, text: "", tools: new Map() };
+        this.live = newLive(frame.turnId);
         return;
       case "turn.token":
         if (this.live?.turnId !== frame.turnId)
-          this.live = { turnId: frame.turnId, text: "", tools: new Map() };
+          this.live = newLive(frame.turnId);
         this.live.text = frame.reset ? frame.text : this.live.text + frame.text;
         return;
       case "turn.tool":
         if (this.live?.turnId === frame.turnId)
           this.live.tools.set(frame.tool.toolCallId, frame);
+        return;
+      case "turn.approval":
+        if (this.live?.turnId !== frame.turnId)
+          this.live = newLive(frame.turnId);
+        this.live.approval = frame;
+        return;
+      case "turn.approval.closed":
+        if (!this.live) return;
+        if (this.live.approval?.approvalId === frame.approvalId)
+          this.live.approval = undefined;
+        this.live.closed.push(frame);
         return;
       case "turn.ended":
         if (this.live?.turnId === frame.turnId) this.live = undefined;
