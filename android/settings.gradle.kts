@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "SHIELD"
 include(":app")
+include(":benchmark")

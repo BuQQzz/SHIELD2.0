@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import dev.shield.android.protocol.PermissionMode
 import dev.shield.android.ui.settings.SettingsScreen
 import androidx.compose.material.icons.rounded.Settings
@@ -173,6 +174,9 @@ fun HomeScreen(vm: ShieldViewModel) {
     // closing it, so the reply keeps coming (and notifies when it's done).
     // Declared first, so the drawer and sheets still take back before it.
     BackHandler(enabled = chat.busy) { (context as? Activity)?.moveTaskToBack(true) }
+    // The drawer doesn't take back on its own: without this, back with the
+    // chat list open closed SHIELD instead of the list
+    BackHandler(enabled = drawer.targetValue == DrawerValue.Open) { scope.launch { drawer.close() } }
     // Asked once, on the first send: the finished-reply notifications need it
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -281,7 +285,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                             }
                         }
                         LazyColumn(
-                            Modifier.fillMaxSize(),
+                            Modifier.fillMaxSize().testTag("messages"),
                             state = list,
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
@@ -652,7 +656,7 @@ private fun Composer(
                 BasicTextField(
                     value = text,
                     onValueChange = onText,
-                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp).testTag("composer"),
                     textStyle = type.copy(color = scheme.onSurface),
                     cursorBrush = SolidColor(scheme.primary),
                     maxLines = 6,

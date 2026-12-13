@@ -7,6 +7,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.AnimatedContent
 import dev.shield.android.ui.theme.glassTurn
 import android.content.Intent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -32,23 +36,26 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleLink(intent)
         setContent {
             ShieldTheme {
-                val pairing by vm.pairing.collectAsState()
-                val conn by vm.conn.collectAsState()
-                val refused = conn as? ConnState.Refused
-                // The intro plays once per launch; then pairing or home, each
-                // giving way to the next as a page turn
-                var intro by rememberSaveable { mutableStateOf(true) }
-                val paired = pairing != null && refused == null
-                val screen = when {
-                    intro -> Screen.Intro
-                    paired -> Screen.Home
-                    else -> Screen.Pair
-                }
-                AnimatedContent(screen, transitionSpec = { glassTurn() }, label = "screen") { s ->
-                    when (s) {
-                        Screen.Intro -> Intro(onDone = { intro = false })
-                        Screen.Home -> HomeScreen(vm)
-                        Screen.Pair -> PairScreen(onLink = vm::pair, refused = refused, pcName = pairing?.pcName)
+                // Test tags double as view ids, for the :benchmark module's UiAutomator
+                Box(Modifier.semantics { testTagsAsResourceId = true }) {
+                    val pairing by vm.pairing.collectAsState()
+                    val conn by vm.conn.collectAsState()
+                    val refused = conn as? ConnState.Refused
+                    // The intro plays once per launch; then pairing or home, each
+                    // giving way to the next as a page turn
+                    var intro by rememberSaveable { mutableStateOf(true) }
+                    val paired = pairing != null && refused == null
+                    val screen = when {
+                        intro -> Screen.Intro
+                        paired -> Screen.Home
+                        else -> Screen.Pair
+                    }
+                    AnimatedContent(screen, transitionSpec = { glassTurn() }, label = "screen") { s ->
+                        when (s) {
+                            Screen.Intro -> Intro(onDone = { intro = false })
+                            Screen.Home -> HomeScreen(vm)
+                            Screen.Pair -> PairScreen(onLink = vm::pair, refused = refused, pcName = pairing?.pcName)
+                        }
                     }
                 }
             }
