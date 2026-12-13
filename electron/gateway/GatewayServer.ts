@@ -354,8 +354,15 @@ export class GatewayServer {
   /** Follows the running turn's text and tools as they go out */
   private track(frame: PcFrame): void {
     switch (frame.type) {
+      // The running turn follows its own frames: the renderer's state about
+      // it comes in a separate message, and a phone welcomed in between
+      // would be told about a turn that hasn't started or has already ended
       case "turn.started":
         this.live = newLive(frame.turnId);
+        this.state.activeTurn = {
+          chatId: frame.chatId,
+          turnId: frame.turnId,
+        };
         return;
       case "turn.token":
         if (this.live?.turnId !== frame.turnId)
@@ -379,6 +386,8 @@ export class GatewayServer {
         return;
       case "turn.ended":
         if (this.live?.turnId === frame.turnId) this.live = undefined;
+        if (this.state.activeTurn?.turnId === frame.turnId)
+          delete this.state.activeTurn;
         return;
     }
   }

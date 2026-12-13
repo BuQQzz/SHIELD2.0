@@ -401,6 +401,41 @@ describe("GatewayServer", () => {
     later.ws.close();
   });
 
+  it("tells a phone back between a turn's frames and the renderer's state the turn as it is", async () => {
+    const { store, server } = setup();
+    await server.start(PORT);
+    const { token } = store.createPairingToken();
+    const welcome = async () => {
+      const c = await connect();
+      c.ws.send(hello(token));
+      const w = (await c.next()) as { activeTurn?: unknown };
+      c.ws.close();
+      return w;
+    };
+
+    // Started, before the renderer says a turn is running
+    server.send({
+      type: "turn.started",
+      requestId: "r1",
+      chatId: "chat1",
+      turnId: "t1",
+      userMessageId: "u1",
+      assistantMessageId: "a1",
+    });
+    expect((await welcome()).activeTurn).toEqual({
+      chatId: "chat1",
+      turnId: "t1",
+    });
+    server.setRendererState({ activeTurn: { chatId: "chat1", turnId: "t1" } });
+
+    // Ended, before the renderer says nothing is running: a phone told the
+    // turn still runs would wait for an end that already went out
+    server.send({ type: "turn.ended", turnId: "t1", outcome: "done" });
+    expect((await welcome()).activeTurn).toBeUndefined();
+    server.setRendererState({ activeTurn: undefined });
+    expect((await welcome()).activeTurn).toBeUndefined();
+  });
+
   it("streams a turn to every paired phone, and a reply to one goes only to it", async () => {
     const { store, server, toRenderer } = setup();
     await server.start(PORT);
