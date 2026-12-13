@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import dev.shield.android.data.ConnState
 import dev.shield.android.ui.home.BottomGlow
 import dev.shield.android.ui.brand.ShieldMark
 
@@ -43,7 +44,9 @@ import dev.shield.android.ui.brand.ShieldMark
  * works too.
  */
 @Composable
-fun PairScreen(onLink: (String) -> Boolean, refused: String? = null) {
+fun PairScreen(onLink: (String) -> Boolean, refused: ConnState.Refused? = null, pcName: String? = null) {
+    // The PC no longer knows this phone: say so plainly instead of in red
+    val again = refused?.unpaired == true
     val context = LocalContext.current
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var showPaste by rememberSaveable { mutableStateOf(false) }
@@ -64,10 +67,20 @@ fun PairScreen(onLink: (String) -> Boolean, refused: String? = null) {
             ) {
                 ShieldMark(Modifier.size(52.dp))
                 Spacer(Modifier.height(20.dp))
-                Text("Pair with your PC", style = MaterialTheme.typography.headlineMedium, color = scheme.onBackground)
+                Text(
+                    if (again) "Pair again with ${pcName ?: "your PC"}" else "Pair with your PC",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = scheme.onBackground,
+                    textAlign = TextAlign.Center,
+                )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "On your PC, open SHIELD, then Settings, Phone. Turn it on and tap Show pairing code. Or, on a device that's already paired, open Settings and tap Pair another device.",
+                    if (again) {
+                        "${pcName ?: "Your PC"} no longer lets this phone in: it was unpaired there, or its pairing was reset. " +
+                            "On the PC, open SHIELD, then Settings, Phone, and tap Show pairing code."
+                    } else {
+                        "On your PC, open SHIELD, then Settings, Phone. Turn it on and tap Show pairing code. Or, on a device that's already paired, open Settings and tap Pair another device."
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -94,7 +107,7 @@ fun PairScreen(onLink: (String) -> Boolean, refused: String? = null) {
                     )
                     TextButton(onClick = { use(pasted) }, enabled = pasted.isNotBlank()) { Text("Pair") }
                 }
-                (error ?: refused)?.let {
+                (error ?: refused?.message?.takeUnless { again })?.let {
                     Spacer(Modifier.height(12.dp))
                     Text(it, color = scheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                 }

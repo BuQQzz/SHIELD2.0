@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
                     when (s) {
                         Screen.Intro -> Intro(onDone = { intro = false })
                         Screen.Home -> HomeScreen(vm)
-                        Screen.Pair -> PairScreen(onLink = vm::pair, refused = refused?.message)
+                        Screen.Pair -> PairScreen(onLink = vm::pair, refused = refused, pcName = pairing?.pcName)
                     }
                 }
             }

@@ -122,6 +122,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.shield.android.chat.ShieldViewModel
+import dev.shield.android.chat.statusNote
 import dev.shield.android.ui.brand.ShieldMark
 import dev.shield.android.data.ConnState
 import dev.shield.android.ui.chat.ApprovalCard
@@ -146,6 +147,18 @@ fun HomeScreen(vm: ShieldViewModel) {
     val settings by vm.settings.collectAsState()
     val invite by vm.invite.collectAsState()
     var draft by rememberSaveable { mutableStateOf("") }
+    // A retry under way keeps the can't-reach card and its reason up
+    var lastOffline by remember { mutableStateOf<ConnState.Offline?>(null) }
+    LaunchedEffect(conn) {
+        when (val c = conn) {
+            // A quick try at the other address (no wait) doesn't count on its own
+            is ConnState.Offline -> if (c.retryInSeconds > 0) lastOffline = c
+            is ConnState.Connecting -> Unit
+            else -> lastOffline = null
+        }
+    }
+    var pickModel by remember { mutableStateOf(0) }
+    val note = statusNote(conn, lastOffline, model, pairing?.pcName, chat.busy)
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -214,6 +227,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                                 pcName = pairing?.pcName,
                                 onOpen = vm::listModels,
                                 onLoad = vm::loadModel,
+                                openRequests = pickModel,
                             )
                         },
                         onMenu = { scope.launch { drawer.open() } },
@@ -285,6 +299,12 @@ fun HomeScreen(vm: ShieldViewModel) {
                     if (chat.approval != null) lastApproval = chat.approval
                     AnimatedVisibility(chat.approval != null, enter = glassRise(), exit = glassSink()) {
                         lastApproval?.let { ApprovalCard(it, onAllow = { vm.answer(true) }, onDeny = { vm.answer(false) }) }
+                    }
+                    // The last note stays drawn while it folds away
+                    var lastNote by remember { mutableStateOf(note) }
+                    if (note != null) lastNote = note
+                    AnimatedVisibility(note != null && chat.approval == null, enter = glassPartIn(), exit = glassPartOut()) {
+                        lastNote?.let { StatusCard(it, onRetry = vm::reconnect, onChooseModel = { pickModel++ }) }
                     }
                     AnimatedVisibility(chat.notice != null, enter = glassPartIn(), exit = glassPartOut()) {
                         Text(
