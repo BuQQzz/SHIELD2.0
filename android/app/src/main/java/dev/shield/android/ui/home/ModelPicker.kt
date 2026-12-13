@@ -76,8 +76,16 @@ fun ModelPicker(
     onOpen: () -> Unit,
     onLoad: (ModelInfo) -> Unit,
     modifier: Modifier = Modifier,
+    /** Bumped from outside (the no-model card) to open the card */
+    openRequests: Int = 0,
 ) {
     var open by remember { mutableStateOf(false) }
+    LaunchedEffect(openRequests) {
+        if (openRequests > 0 && connected && !open) {
+            open = true
+            onOpen()
+        }
+    }
     val scheme = MaterialTheme.colorScheme
     val loading = panel.state == ModelLoadState.Loading
     val title = when {

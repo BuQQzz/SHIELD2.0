@@ -30,10 +30,17 @@ sealed interface ConnState {
     data object Unpaired : ConnState
     data class Connecting(val host: String) : ConnState
     data class Connected(val welcome: Welcome, val host: String) : ConnState
-    /** Couldn't reach the PC; tries again by itself */
-    data class Offline(val reason: String, val retryInSeconds: Int) : ConnState
-    /** The desktop refused this phone: pair again */
-    data class Refused(val message: String) : ConnState
+    /**
+     * Couldn't reach the PC; tries again by itself. [unreachable]: nothing
+     * answered at all (asleep, off, another network, phone access off), as
+     * opposed to the PC answering and closing.
+     */
+    data class Offline(val reason: String, val retryInSeconds: Int, val unreachable: Boolean = false) : ConnState
+    /**
+     * The desktop refused this phone: pair again. [unpaired]: it no longer
+     * knows this phone, as opposed to speaking another protocol version.
+     */
+    data class Refused(val message: String, val unpaired: Boolean = false) : ConnState
 }
 
 /**
@@ -79,7 +86,13 @@ class Connection(private val scope: CoroutineScope, private val deviceName: Stri
         while (true) {
             delay(10_000)
             val quiet = System.currentTimeMillis() - heardAt
-            if (_state.value is ConnState.Connected && quiet > SILENCE_MS) socket?.cancel() // reported as a failure: retry
+            if (_state.value is ConnState.Connected && quiet > SILENCE_MS) {
+                // Retry from here: cancelling a socket whose reader has
+                // already stopped reports nothing
+                val gen = ++generation
+                socket?.cancel()
+                scheduleRetry(gen, "Lost touch with the PC", unreachable = true)
+            }
         }
     }
 
@@ -149,14 +162,14 @@ class Connection(private val scope: CoroutineScope, private val deviceName: Stri
         socket = client.newWebSocket(Request.Builder().url(url(host, p)).build(), Listener(gen, host, p))
     }
 
-    private fun scheduleRetry(gen: Int, reason: String) {
+    private fun scheduleRetry(gen: Int, reason: String, unreachable: Boolean = false) {
         if (gen != generation || pairing == null) return
         attempt++
         val seconds = minOf(30, 1 shl minOf(attempt - 1, 5)).coerceAtLeast(1)
         // Two addresses: try the other one at once before backing off
         val now = hosts(pairing!!).size > 1 && attempt % 2 == 1
         val wait = if (now) 0 else seconds
-        _state.value = ConnState.Offline(reason, wait)
+        _state.value = ConnState.Offline(reason, wait, unreachable)
         retry = scope.launch {
             delay(wait * 1000L)
             if (gen == generation) open()
@@ -247,6 +260,11 @@ class Connection(private val scope: CoroutineScope, private val deviceName: Stri
             old?.close(1000, "moved to the home network")
         }
 
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            adopted?.let { return it.onClosing(webSocket, code, reason) }
+            webSocket.close(1000, null)
+        }
+
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             adopted?.onClosed(webSocket, code, reason)
         }
@@ -269,6 +287,14 @@ class Connection(private val scope: CoroutineScope, private val deviceName: Stri
         @Volatile private var verified: Boolean = false,
     ) : WebSocketListener() {
         private val nonce = KeyProof.nonce()
+        /** Closing and then closed, or failing, is still one ending */
+        @Volatile private var ended = false
+
+        private fun end(reason: String, unreachable: Boolean = false) {
+            if (ended) return
+            ended = true
+            if (gen == generation) scheduleRetry(gen, reason, unreachable)
+        }
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
             if (gen != generation) return
@@ -328,18 +354,31 @@ class Connection(private val scope: CoroutineScope, private val deviceName: Stri
                 scheduleRetry(gen, "Not answering at home; trying Tailscale")
             } else {
                 generation++ // stop retrying
-                _state.value = ConnState.Refused(frame.message)
+                _state.value = ConnState.Refused(frame.message, unpaired = frame.code == ErrorCode.Unauthorized)
             }
         }
 
+        // The PC closing on purpose (quitting, or phone access turned off):
+        // answer it, or the socket waits half-closed and reports nothing
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(1000, null)
+            end(closedReason(code, reason))
+        }
+
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            if (gen == generation) scheduleRetry(gen, if (reason.isNotBlank()) reason else "Disconnected")
+            end(closedReason(code, reason))
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             // Which address failed, and how (the system's words name the phone's own address too)
-            if (gen == generation) scheduleRetry(gen, "Can't reach $host" + (t.message?.let { ": $it" } ?: ""))
+            end("Can't reach $host" + (t.message?.let { ": $it" } ?: ""), unreachable = true)
         }
+    }
+
+    private fun closedReason(code: Int, reason: String) = when {
+        code == 1001 -> "SHIELD on the PC was closed, or its phone access was turned off."
+        reason.isNotBlank() -> reason
+        else -> "The PC closed the connection."
     }
 
     private companion object {
