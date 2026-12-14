@@ -636,8 +636,8 @@ export interface MCPToolResult {
   data?: unknown; // Changed from result to match backend
   error?: string;
   /**
-   * A delegation whose agent changed a file or ran a command: what earlier
-   * calls of the turn found may no longer hold
+   * Whether a tool reported a change. A delegation can invalidate earlier
+   * results. A filesystem edit with an empty diff leaves them usable.
    */
   changed?: boolean;
 }
