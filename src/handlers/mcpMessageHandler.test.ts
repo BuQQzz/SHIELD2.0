@@ -1161,6 +1161,67 @@ describe("repeated calls within a turn", () => {
     expect(second).toContain("a.md");
   });
 
+  it("keeps an edit that made no text changes from clearing earlier results", async () => {
+    const read = call("read_text_file", '{"path":"C:/p/ranges.mjs"}');
+    const edit = call(
+      "edit_file",
+      JSON.stringify({
+        path: "C:/p/ranges.mjs",
+        edits: [{ oldText: "export {};\n", newText: "export {};\r\n" }],
+      })
+    );
+    const diff = [
+      "```diff",
+      "Index: C:/p/ranges.mjs",
+      "===================================================================",
+      "--- C:/p/ranges.mjs\toriginal",
+      "+++ C:/p/ranges.mjs\tmodified",
+      "```\n\n",
+    ].join("\n");
+    const onToolCallDetected = vi
+      .fn()
+      .mockResolvedValueOnce({ success: true, data: "export {};\n" })
+      .mockResolvedValueOnce({
+        success: true,
+        data: {
+          content: [{ type: "text", text: diff }],
+          structuredContent: { content: diff },
+        },
+      });
+    const continueConversation = vi
+      .fn()
+      .mockResolvedValueOnce(edit)
+      .mockResolvedValueOnce(read)
+      .mockResolvedValueOnce(edit)
+      .mockResolvedValueOnce("The edit left the code as it was.");
+
+    await processMCPToolCalls(
+      {
+        id: "no-change",
+        role: "assistant",
+        content: read,
+        timestamp: new Date(),
+      },
+      {
+        onToolCallDetected,
+        addMessage: vi.fn(),
+        continueConversation,
+        remindToRun: true,
+      }
+    );
+
+    expect(
+      onToolCallDetected.mock.calls.map(([request]) => request.tool)
+    ).toEqual(["read_text_file", "edit_file"]);
+    expect(continueConversation).toHaveBeenCalledTimes(4);
+    expect(continueConversation.mock.calls[1]?.[0]).toContain(
+      "The edit made no text changes."
+    );
+    expect(continueConversation.mock.calls[3]?.[0]).toContain(
+      "it was not run again"
+    );
+  });
+
   it("ends the turn when the model keeps repeating a call", async () => {
     // Gemma, thinking off: one mistyped listing, 20 times (2026-09-26)
     const onToolCallDetected = vi

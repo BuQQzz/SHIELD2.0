@@ -319,6 +319,11 @@ export function unrunToolCallsNote(calls: string[]): string {
 const EDIT_MISS_HINT =
   "\n\nThe oldText must be copied exactly from the file as it is now. Read the file with read_text_file first, then send an edit whose oldText is only the few lines you are changing. To replace the whole file, use write_file instead.";
 
+// The filesystem server normalizes line endings before diffing. An edit can
+// match and succeed while returning only a diff header, with no text changes.
+const EMPTY_EDIT_DIFF =
+  /^(`{3,})diff\r?\nIndex: [^\r\n]+\r?\n=+\r?\n--- [^\r\n]+\toriginal\r?\n\+\+\+ [^\r\n]+\tmodified\r?\n\1\s*$/;
+
 /** Most missed edits in one call given the file's closest lines */
 const MAX_HINTED_EDITS = 3;
 
@@ -349,13 +354,24 @@ async function closestLinesHint(
     .join("");
 }
 
-async function withEditHint(
+async function withEditFeedback(
   toolCall: ToolCallRequest,
   result: MCPToolResult,
   readFile?: (path: string) => Promise<string | null>
 ): Promise<MCPToolResult> {
+  if (toolCall.tool !== "edit_file") return result;
   if (
-    toolCall.tool === "edit_file" &&
+    toolCall.serverName === "filesystem" &&
+    result.success &&
+    EMPTY_EDIT_DIFF.test(resultPayload(result.data))
+  ) {
+    return {
+      ...result,
+      data: "The edit made no text changes.",
+      changed: false,
+    };
+  }
+  if (
     !result.success &&
     /could not find exact match/i.test(result.error ?? "")
   ) {
@@ -626,7 +642,7 @@ async function runToolCall(
     // Passed on as success, edit_file's "Input validation error" showed as a
     // green row and was wrapped as an ordinary result (2026-09-24).
     if (result.success && (result.data as { isError?: unknown })?.isError) {
-      return await withEditHint(
+      return await withEditFeedback(
         toolCall,
         { success: false, error: resultPayload(result.data) },
         readFile
@@ -640,7 +656,7 @@ async function runToolCall(
           toolCall,
           await withAppendHint(
             toolCall,
-            await withEditHint(toolCall, result, readFile),
+            await withEditFeedback(toolCall, result, readFile),
             readFile
           ),
           readFile
@@ -709,8 +725,8 @@ export async function processMCPToolCalls(
   const bounces = new Map<string, number>();
   let stuckOn: ToolCallRequest | null = null;
   let stuckUnreadable = false;
-  // For the progress check: every call that has succeeded in this turn,
-  // and how many new ones since the last check
+  // For the progress check: successful calls that advanced the turn, and
+  // how many new ones there were since the last check.
   const succeeded = new Set<string>();
   let newSteps = 0;
   // Errors commands ended with since the last file edit, and how often
@@ -878,11 +894,10 @@ export async function processMCPToolCalls(
         result = await (started.get(toolCall) ??
           runToolCall(toolCall, onToolCallDetected, readFile));
         const args = (toolCall.arguments ?? {}) as Record<string, unknown>;
-        const changedFile = changedCodeFile(
-          toolCall.tool,
-          args,
-          result.success
-        );
+        const madeProgress =
+          result.success &&
+          !(toolCall.tool === "edit_file" && result.changed === false);
+        const changedFile = changedCodeFile(toolCall.tool, args, madeProgress);
         if (changedFile) notRun.add(changedFile);
         if (
           toolCall.tool === RUN_COMMAND_TOOL_NAME &&
@@ -893,7 +908,7 @@ export async function processMCPToolCalls(
           for (const file of filesRun(args.command, notRun))
             notRun.delete(file);
         }
-        if (FILE_EDIT_TOOLS.has(toolCall.tool) && result.success)
+        if (FILE_EDIT_TOOLS.has(toolCall.tool) && madeProgress)
           failures.clear();
         if (toolCall.tool === RUN_COMMAND_TOOL_NAME && result.success) {
           const output = resultPayload(result.data);
@@ -923,14 +938,14 @@ export async function processMCPToolCalls(
         } else {
           completedCalls.set(signature, result);
         }
-        if (result.success && !succeeded.has(signature)) {
+        if (madeProgress && !succeeded.has(signature)) {
           succeeded.add(signature);
           newSteps++;
         }
         // Unknown tools count as mutating here too - clearing is the safe side.
         // A command stopped or timed out may still have changed files.
         const changedSomething =
-          result.success ||
+          madeProgress ||
           (toolCall.tool === RUN_COMMAND_TOOL_NAME &&
             !result.blocked &&
             !/^Not run: /.test(result.error ?? ""));
