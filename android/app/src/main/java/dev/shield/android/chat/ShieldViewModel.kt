@@ -18,6 +18,14 @@ import dev.shield.android.protocol.ApprovalAnswer
 import dev.shield.android.protocol.ApprovalDecision
 import dev.shield.android.protocol.Chat
 import dev.shield.android.protocol.ChatGet
+import dev.shield.android.protocol.ChatKind
+import dev.shield.android.protocol.ErrorCode
+import dev.shield.android.protocol.FolderItem
+import dev.shield.android.protocol.Folders
+import dev.shield.android.protocol.FoldersBrowse
+import dev.shield.android.protocol.ProjectSummary
+import dev.shield.android.protocol.Projects
+import dev.shield.android.protocol.ProjectsList
 import dev.shield.android.protocol.ChatOrigin
 import dev.shield.android.protocol.ChatMode
 import dev.shield.android.protocol.ChatModeSet
@@ -74,6 +82,29 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _chats = MutableStateFlow<List<ChatSummary>>(emptyList())
     val chats: StateFlow<List<ChatSummary>> = _chats.asStateFlow()
+
+    /** Code sessions on the PC, newest first */
+    private val _sessions = MutableStateFlow<List<ChatSummary>>(emptyList())
+    val sessions: StateFlow<List<ChatSummary>> = _sessions.asStateFlow()
+
+    /** The PC can list and start code sessions (welcome.pc.code); the toggle shows only then */
+    private val _codeSupported = MutableStateFlow(false)
+    val codeSupported: StateFlow<Boolean> = _codeSupported.asStateFlow()
+
+    /** The drawer shows Code, not Chat; kept per PC */
+    private val _codeView = MutableStateFlow(false)
+    val codeView: StateFlow<Boolean> = _codeView.asStateFlow()
+
+    /** Projects to start a session in; null until asked */
+    private val _projects = MutableStateFlow(ProjectsPanel())
+    val projects: StateFlow<ProjectsPanel> = _projects.asStateFlow()
+    private var projectsRequest: String? = null
+
+    /** The PC's folders, while the browser is open */
+    private val _folders = MutableStateFlow<FolderPanel?>(null)
+    val folders: StateFlow<FolderPanel?> = _folders.asStateFlow()
+    private var foldersRequest: String? = null
+    private var sessionsRequest: String? = null
 
     /** The PC's model and what it could switch to, kept current by model.status */
     private val _model = MutableStateFlow(ModelPanel())
@@ -139,17 +170,30 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             pairings.pairing.first()?.let { p ->
                 // Saved chats first, so the drawer has them before the PC answers
-                val saved = withContext(disk) { cache.open(p.token); cache.chats() }
-                if (_chats.value.isEmpty()) _chats.value = saved
+                loadSaved(p.token)
                 connection.connect(p)
             }
         }
         viewModelScope.launch {
             connection.frames.collect { frame ->
                 when (frame) {
-                    is Chats -> if (frame.requestId == chatsRequest) {
-                        _chats.value = frame.items
-                        viewModelScope.launch(disk) { cache.saveChats(frame.items) }
+                    is Chats -> when (frame.requestId) {
+                        chatsRequest -> {
+                            _chats.value = frame.items
+                            viewModelScope.launch(disk) { cache.saveChats(frame.items) }
+                        }
+                        sessionsRequest -> {
+                            _sessions.value = frame.items
+                            viewModelScope.launch(disk) { cache.saveSessions(frame.items) }
+                        }
+                    }
+                    is Projects -> if (frame.requestId == projectsRequest) {
+                        projectsRequest = null
+                        _projects.value = ProjectsPanel(items = frame.items)
+                    }
+                    is Folders -> if (frame.requestId == foldersRequest) {
+                        foldersRequest = null
+                        _folders.update { it?.showing(frame) }
                     }
                     is ModelStatus -> onModelStatus(frame)
                     is Models -> if (frame.requestId == modelsRequest) _model.update { it.copy(choices = frame.items) }
@@ -181,6 +225,15 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
                             _settings.update { it.failed(frame.message) }
                             _chat.update { it.copy(notice = frame.message) }
                         }
+                        projectsRequest -> {
+                            projectsRequest = null
+                            _projects.value = ProjectsPanel(items = emptyList(), error = codeError(frame))
+                        }
+                        foldersRequest -> {
+                            foldersRequest = null
+                            _folders.update { it?.copy(loading = false, error = codeError(frame)) }
+                        }
+                        sessionsRequest -> sessionsRequest = null
                         modelsRequest -> _model.update { it.copy(choices = emptyList(), error = frame.message) }
                         loadRequest -> loadFailed(frame.message)
                         else -> _chat.update { it.apply(frame) }
@@ -188,8 +241,16 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
                     else -> {
                         val wasStale = _chat.value.stale
                         val runningTurn = _chat.value.turnId
+                        val opening = _chat.value.loading
                         _chat.update { it.apply(frame) }
-                        if (frame is Chat) viewModelScope.launch(disk) { cache.saveChat(frame.chat, frame.messages) }
+                        if (frame is Chat) {
+                            viewModelScope.launch(disk) { cache.saveChat(frame.chat, frame.messages) }
+                            // A chat being opened (from a notification, say) shows in its own view;
+                            // a reread after a reconnect leaves the view as picked
+                            if (opening && frame.chat.id == _chat.value.chatId && _codeSupported.value) {
+                                setCodeView(frame.chat.isCode)
+                            }
+                        }
                         // The open chat's reply finished: save it as it stands
                         if (frame is TurnEnded && frame.turnId == runningTurn) saveOpenChat()
                         // A turn that lost frames ended: the saved chat has its whole text
@@ -208,6 +269,9 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
                     settingsRequest = null
                     _settings.value = SettingsPanel(values = s.welcome.settings)
                     _model.update { it.copy(state = m.state, current = m.model, error = m.error) }
+                    _codeSupported.value = s.welcome.pc.code == true
+                    // A PC without Code (an older SHIELD) has only chats
+                    if (!_codeSupported.value && _codeView.value && !_chat.value.isCode) _codeView.value = false
                     refreshChats()
                     // Catch up on a chat that was open when the connection dropped,
                     // including a reply that finished while the phone was away
@@ -224,7 +288,9 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             pairings.save(p)
             // Another PC (or a fresh pairing) starts with no saved chats
-            _chats.value = withContext(disk) { cache.open(p.token); cache.chats() }
+            _chats.value = emptyList()
+            _sessions.value = emptyList()
+            loadSaved(p.token)
             connection.connect(p)
         }
         return true
@@ -236,6 +302,20 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(disk) { cache.forget() }
         _chat.value = ChatState()
         _chats.value = emptyList()
+        _sessions.value = emptyList()
+        _codeSupported.value = false
+        _codeView.value = false
+    }
+
+    /** What the phone saved for the PC paired with [token], before the PC answers */
+    private suspend fun loadSaved(token: String) {
+        val (chats, sessions, code) = withContext(disk) {
+            cache.open(token)
+            Triple(cache.chats(), cache.sessions(), cache.codeView())
+        }
+        if (_chats.value.isEmpty()) _chats.value = chats
+        if (_sessions.value.isEmpty()) _sessions.value = sessions
+        _codeView.value = code
     }
 
     fun reconnect() = connection.reconnect()
@@ -319,7 +399,15 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         // mode is already on the PC
         val chat = _chat.value
         val mode = if (chat.chatId == null) chat.mode else null
-        if (!connection.send(ChatSend(requestId, chat.chatId, t, clientId, mode))) {
+        // A new code session says where it works; only then, so an older PC never sees the fields
+        val code = chat.chatId == null && chat.isCode
+        val frame = ChatSend(
+            requestId, chat.chatId, t, clientId, mode,
+            kind = if (code) ChatKind.Code else null,
+            folder = if (code) chat.folder else null,
+            projectId = if (code) chat.projectId else null,
+        )
+        if (!connection.send(frame)) {
             _chat.update {
                 it.apply(dev.shield.android.protocol.ErrorFrame(requestId, dev.shield.android.protocol.ErrorCode.Internal, "Not connected to your PC."))
             }
@@ -336,6 +424,54 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun newChat() = _chat.update { it.startNew() }
+
+    /**
+     * A new code session in [folder], or in the project's folder: empty
+     * until its first message, which starts it on the PC.
+     */
+    fun newSession(folder: String?, projectId: String?) {
+        _chat.update { it.startSession(folder, projectId) }
+        if (_chat.value.isCode && _chat.value.chatId == null) setCodeView(true)
+    }
+
+    /** Chat or Code in the drawer. The open chat stays open until another is picked. */
+    fun setCodeView(on: Boolean) {
+        if (on && !_codeSupported.value) return
+        if (_codeView.value == on) return
+        _codeView.value = on
+        viewModelScope.launch(disk) { cache.saveCodeView(on) }
+    }
+
+    /** Asks the PC for its projects, for a new session */
+    fun listProjects() {
+        val r = id()
+        projectsRequest = r
+        _projects.update { it.copy(loading = true, error = null) }
+        if (!connection.send(ProjectsList(r))) {
+            projectsRequest = null
+            _projects.update { it.copy(loading = false, error = "Connect to your PC to see its projects.") }
+        }
+    }
+
+    /** Opens the folder browser at [path], or where to start without one */
+    fun browseFolders(path: String? = null) {
+        val r = id()
+        foldersRequest = r
+        _folders.update { (it ?: FolderPanel()).copy(loading = true, error = null) }
+        if (!connection.send(FoldersBrowse(r, path))) {
+            foldersRequest = null
+            _folders.update { it?.copy(loading = false, error = "Connect to your PC to browse its folders.") }
+        }
+    }
+
+    fun closeFolders() {
+        foldersRequest = null
+        _folders.value = null
+    }
+
+    /** A desktop from before Code doesn't know the frames */
+    private fun codeError(frame: ErrorFrame) =
+        if (frame.code == ErrorCode.BadRequest) "Update SHIELD on the PC to use Code." else frame.message
 
     fun openChat(chatId: String) {
         if (_chat.value.busy && _chat.value.chatId != chatId) return
@@ -363,16 +499,21 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         val chatId = c.chatId ?: return
         if (c.busy) return
         val now = Instant.now().toString()
-        val known = _chats.value.firstOrNull { it.id == chatId }
         val preview = c.messages.lastOrNull { it.role == dev.shield.android.protocol.Role.Assistant && it.text.isNotBlank() }
             ?.text?.take(160)
-        val summary = (known ?: ChatSummary(chatId, c.title ?: "New chat", now, ChatOrigin.Phone)).copy(
-            title = c.title ?: known?.title ?: "New chat",
+        val list = if (c.isCode) _sessions else _chats
+        val known = list.value.firstOrNull { it.id == chatId }
+        val untitled = if (c.isCode) "New session" else "New chat"
+        val summary = (known ?: ChatSummary(chatId, c.title ?: untitled, now, ChatOrigin.Phone)).copy(
+            title = c.title ?: known?.title ?: untitled,
             updatedAt = now,
             preview = preview ?: known?.preview,
             permissionMode = c.mode ?: known?.permissionMode,
+            kind = c.kind ?: known?.kind,
+            projectId = c.projectId ?: known?.projectId,
+            folder = c.folder ?: known?.folder,
         )
-        _chats.update { list -> listOf(summary) + list.filterNot { it.id == chatId } }
+        list.update { l -> listOf(summary) + l.filterNot { it.id == chatId } }
         val messages = c.saved(now)
         viewModelScope.launch(disk) { cache.saveChat(summary, messages) }
     }
@@ -385,7 +526,15 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshChats() {
         val r = id()
         chatsRequest = r
-        connection.send(ChatsList(r, limit = 50))
+        if (!_codeSupported.value) {
+            connection.send(ChatsList(r, limit = 50))
+            return
+        }
+        // A PC with Code lists chats in projects too, and the sessions apart
+        connection.send(ChatsList(r, limit = 50, kind = ChatKind.Chat))
+        val s = id()
+        sessionsRequest = s
+        connection.send(ChatsList(s, limit = 50, kind = ChatKind.Code))
     }
 
     fun setSyncChats(on: Boolean) = changeSettings(SettingsValues(syncChats = on))
@@ -515,6 +664,27 @@ data class SettingsPanel(
 
 fun SettingsValues.merged(change: SettingsValues) =
     SettingsValues(change.syncChats ?: syncChats, change.permissionMode ?: permissionMode)
+
+/** Projects for a new session */
+data class ProjectsPanel(
+    /** Null until the PC answers */
+    val items: List<ProjectSummary>? = null,
+    val loading: Boolean = false,
+    val error: String? = null,
+)
+
+/** The folder browser: where it is, what's in it, and the folder above */
+data class FolderPanel(
+    /** Null: the starting points (home, drives, known folders) */
+    val path: String? = null,
+    val parent: String? = null,
+    val items: List<FolderItem> = emptyList(),
+    val truncated: Boolean = false,
+    val loading: Boolean = false,
+    val error: String? = null,
+) {
+    fun showing(f: Folders) = FolderPanel(f.path, f.parent, f.items, f.truncated == true)
+}
 
 data class ModelPanel(
     val state: ModelLoadState = ModelLoadState.None,

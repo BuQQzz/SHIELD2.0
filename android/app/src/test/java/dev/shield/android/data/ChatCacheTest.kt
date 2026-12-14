@@ -1,5 +1,6 @@
 package dev.shield.android.data
 
+import dev.shield.android.protocol.ChatKind
 import dev.shield.android.protocol.ChatOrigin
 import dev.shield.android.protocol.ChatSummary
 import dev.shield.android.protocol.Message
@@ -73,5 +74,32 @@ class ChatCacheTest {
         cache.forget()
         assertTrue(cache.chats().isEmpty())
         assertTrue(!dir.exists() || dir.listFiles().isNullOrEmpty())
+    }
+
+    private fun session(id: String) = summary(id).copy(kind = ChatKind.Code, folder = "C:\\site")
+
+    @Test
+    fun `keeps sessions apart from chats, and the view`() {
+        val cache = ChatCache(dir).apply { open("token-aaaaaaaaaaaa") }
+        cache.saveChats(listOf(summary("a")))
+        cache.saveSessions(listOf(session("s")))
+        cache.saveChat(session("s2"), listOf(msg("1", "fix it")))
+        cache.saveCodeView(true)
+
+        val again = ChatCache(dir).apply { open("token-aaaaaaaaaaaa") }
+        assertEquals(listOf("a"), again.chats().map { it.id })
+        assertEquals(listOf("s2", "s"), again.sessions().map { it.id })
+        assertTrue(again.codeView())
+        assertEquals("fix it", again.chat("s2")!!.messages.single().text)
+    }
+
+    @Test
+    fun `a new chat list keeps saved sessions`() {
+        val cache = ChatCache(dir).apply { open("token-aaaaaaaaaaaa") }
+        cache.saveSessions(listOf(session("s")))
+        cache.saveChat(session("s"), listOf(msg("1", "x")))
+        cache.saveChats(listOf(summary("a")))
+        assertEquals(listOf("s"), cache.sessions().map { it.id })
+        assertEquals("x", cache.chat("s")!!.messages.single().text)
     }
 }

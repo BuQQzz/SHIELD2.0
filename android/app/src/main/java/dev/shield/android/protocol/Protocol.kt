@@ -40,6 +40,30 @@ enum class ToolState {
     @SerialName("denied") Denied,
 }
 
+/** A chat, or a code session: one that works in a folder on the PC with file tools */
+@Serializable
+enum class ChatKind { @SerialName("chat") Chat, @SerialName("code") Code }
+
+@Serializable
+enum class PlanStatus {
+    @SerialName("pending") Pending,
+    @SerialName("in_progress") InProgress,
+    @SerialName("completed") Completed,
+}
+
+/** A code session's checklist, as the desktop keeps it; read-only here */
+@Serializable
+data class Plan(val steps: List<Step>, val note: String? = null) {
+    @Serializable
+    data class Step(val step: String, val status: PlanStatus)
+}
+
+@Serializable
+data class ProjectSummary(val id: String, val name: String, val folder: String? = null)
+
+@Serializable
+data class FolderItem(val name: String, val path: String)
+
 @Serializable
 data class ChatSummary(
     val id: String,
@@ -50,7 +74,14 @@ data class ChatSummary(
     val pinned: Boolean? = null,
     /** This chat's mode; null in chats from before per-chat modes (use the default) */
     val permissionMode: PermissionMode? = null,
-)
+    /** Null is a chat */
+    val kind: ChatKind? = null,
+    val projectId: String? = null,
+    /** A code session's folder on the PC */
+    val folder: String? = null,
+) {
+    val isCode: Boolean get() = kind == ChatKind.Code
+}
 
 @Serializable
 data class ToolSummary(
@@ -169,6 +200,9 @@ data class ChatsList(
     val cursor: String? = null,
     val limit: Int? = null,
     val query: String? = null,
+    /** Null asks for what phones before Code got: chats outside projects */
+    val kind: ChatKind? = null,
+    val projectId: String? = null,
 ) : Frame
 
 @Serializable @SerialName("chat.get")
@@ -182,6 +216,10 @@ data class ChatSend(
     val clientMessageId: String,
     /** The chat's mode, set before the turn runs (a new chat's pick) */
     val permissionMode: PermissionMode? = null,
+    /** With no chatId: Code starts a code session in folder, or in the project's folder */
+    val kind: ChatKind? = null,
+    val folder: String? = null,
+    val projectId: String? = null,
 ) : Frame
 
 @Serializable @SerialName("turn.stop")
@@ -206,6 +244,14 @@ data class ChatModeSet(val requestId: String, val chatId: String, val permission
 /** Asks the PC for a one-time code to pair another device; answered by [PairCode] */
 @Serializable @SerialName("pair.invite")
 data class PairInvite(val requestId: String) : Frame
+
+/** Answered by [Projects] */
+@Serializable @SerialName("projects.list")
+data class ProjectsList(val requestId: String) : Frame
+
+/** Folders in path, or where to start without one; answered by [Folders] */
+@Serializable @SerialName("folders.browse")
+data class FoldersBrowse(val requestId: String, val path: String? = null) : Frame
 
 // ── PC → phone ──────────────────────────────────────────────────────────
 
@@ -245,6 +291,8 @@ data class Welcome(
         val wakeMacs: List<String>? = null,
         /** Where this PC can be reached now, best first */
         val addresses: Addresses? = null,
+        /** The PC can list and start code sessions */
+        val code: Boolean? = null,
     )
 
     @Serializable
@@ -261,7 +309,13 @@ data class ErrorFrame(val requestId: String? = null, val code: ErrorCode, val me
 data class Chats(val requestId: String, val items: List<ChatSummary>, val nextCursor: String? = null) : Frame
 
 @Serializable @SerialName("chat")
-data class Chat(val requestId: String, val chat: ChatSummary, val messages: List<Message>) : Frame
+data class Chat(
+    val requestId: String,
+    val chat: ChatSummary,
+    val messages: List<Message>,
+    /** A code session's plan */
+    val plan: Plan? = null,
+) : Frame
 
 @Serializable @SerialName("turn.started")
 data class TurnStarted(
@@ -319,3 +373,16 @@ data class ChatMode(val requestId: String? = null, val chatId: String, val permi
 /** A one-time pairing link for another device, its QR code as a PNG data URL, and when it stops working */
 @Serializable @SerialName("pair.code")
 data class PairCode(val requestId: String, val uri: String, val qr: String, val expiresAt: String) : Frame
+
+@Serializable @SerialName("projects")
+data class Projects(val requestId: String, val items: List<ProjectSummary>) : Frame
+
+/** A folder's folders (no path: where to start), and the one above it */
+@Serializable @SerialName("folders")
+data class Folders(
+    val requestId: String,
+    val path: String? = null,
+    val parent: String? = null,
+    val items: List<FolderItem>,
+    val truncated: Boolean? = null,
+) : Frame
