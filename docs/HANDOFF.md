@@ -14,10 +14,14 @@ The model catalog is now data: [`profiles/models.json`](../profiles/models.json)
 
 The work comes in phases, one PR each:
 
-1. **Done, this PR.** The data file, its check and the resolver, with no behavior change. Tests prove every library file loads with the same arguments as before.
-2. **Next.** Settings per GPU size, launch flags from the profile (batch sizes, speculative decoding including PrismML's MTP drafting), a runtime feature probe, `min_p`, and Bonsai 2.5's MTP file and 12 GB tier. Needs a real load on the 4070: this PC still runs Bonsai-demo b10685 through `SHIELD_LLAMA_SERVER` and has never installed the managed runtime.
+1. **Done (PR #85).** The data file, its check and the resolver, with no behavior change. Tests prove every library file loads with the same arguments as before.
+2. **This PR.** `tiers` (settings per GPU size), `speculative` (ngram-mod, PrismML's `draft-mtp`, or none) and `sampling.minP` (`--min-p`) from the profile, and a per-model `toolTemperatureCap`. A load reads the server's `--help` once per binary and falls back from `draft-mtp` to `ngram-mod` on a build without it. Bonsai 2.5 gets the `-mtp` file (picked from 12 GB), a 12 GB tier (64k, 1024-token batches, MTP for the `-mtp` file) and its model card's sampling.
+   - **Measured on the RTX 4070, 2026-12-14** (prism-b12128 installed as the managed runtime; the app, Code, Auto; write a script, fix two bugs, one exact edit): 3 of 3 with MTP and 3 of 3 without. Decode 65 tok/s with `draft-mtp` (69% of drafts accepted) against 36 without drafting, 1.8x; prompt reading 865 against 972 tok/s. 64k loaded in 11.0 GB with MTP (9.9 without; ~1.3 GB of that is the desktop), peak 11.1 of 12.3 GB.
+   - Not measured: 32k and 48k (smaller than the 64k that fits), and the 8 GB tier with the new sampling on the 2070.
 3. **Then.** A "Check for model updates" button that fetches the newer `profiles/models.json` from `main`, plus per-model overrides in Settings.
 4. **Only if phase 2's 48K–64K runs call for it.** Compaction thresholds per profile.
+
+**Re-measuring a tier** (with the GPU free): install the runtime in Settings › Runtime and unset `SHIELD_LLAMA_SERVER` for the run; load the model in the app with `SHIELD_SERVER_LOG` set (and `SHIELD_SPEC_TYPE=none` for a run without drafting); read `print_timing` (eval time, draft acceptance) from the log and the peak from `nvidia-smi`; run short Code tasks in a scratch folder. On this PC the 4070 now has `prism-b12128` installed as the managed runtime; `SHIELD_LLAMA_SERVER`, where set, still wins.
 
 Still decided by the model's name: the Gemma 4 native-tools check in `usesNativeToolCalling` (`src/config/systemPrompts.ts`), and the prompt family of a model outside the library.
 

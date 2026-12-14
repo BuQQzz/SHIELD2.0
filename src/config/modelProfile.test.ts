@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import before from "./__fixtures__/catalog-before.json";
-import { MODEL_CATALOG, getModelById } from "./models";
+import { MODEL_CATALOG, getModelById, pickModelFile } from "./models";
 import type { ModelFile, ModelMetadata } from "./models";
 import {
+  pickTier,
   promptFamilyOf,
   resolveServerProfile,
   type ServerProfile,
@@ -36,19 +37,104 @@ const args = (load: ServerProfile) =>
   });
 
 describe("resolveServerProfile", () => {
-  it("loads every library file exactly as before", () => {
+  it("loads every file it had before the profiles as before, on an 8 GB or unknown GPU", () => {
     expect(MODEL_CATALOG.map((m) => m.id)).toEqual(
       beforeVariants.map((m) => m.id)
     );
-    for (const old of beforeVariants) {
-      const model = getModelById(old.id)!;
-      old.files.forEach((oldFile, i) => {
-        const resolved = resolveServerProfile(model, model.files[i]!);
-        const expected = oldLoad(old, oldFile);
-        expect(resolved).toEqual(expected);
-        expect(args(resolved)).toEqual(args(expected));
-      });
+    for (const vramGB of [null, 8]) {
+      for (const old of beforeVariants) {
+        const model = getModelById(old.id)!;
+        for (const oldFile of old.files) {
+          const file = model.files.find((f) => f.name === oldFile.name)!;
+          const resolved = resolveServerProfile(model, file, { vramGB });
+          // Only Bonsai 2.5 sets min-p (its card's 0); everything else is unchanged
+          const { minP, ...rest } = resolved;
+          expect(minP).toBe(model.id === "bonsai-2.5-27b" ? 0 : undefined);
+          const expected = oldLoad(old, oldFile);
+          expect(rest).toEqual(expected);
+          expect(args(rest)).toEqual(args(expected));
+        }
+      }
     }
+  });
+
+  it("gives Bonsai 2.5 its 12 GB settings, with MTP for the -mtp file", () => {
+    const model = getModelById("bonsai-2.5-27b")!;
+    const [mtp, plain] = model.files;
+    expect(mtp!.name).toMatch(/-mtp\.gguf$/);
+    const at12 = resolveServerProfile(model, mtp!, { vramGB: 12 });
+    expect(at12.contextSize).toBe(65536);
+    expect(at12.placement?.ubatchSize).toBe(1024);
+    expect(at12.speculative).toEqual({
+      type: "draft-mtp",
+      draftMin: 0,
+      draftMax: 3,
+      pMin: 0,
+    });
+    // The plain file gets the bigger window but no MTP head to draft with
+    const plainAt12 = resolveServerProfile(model, plain!, { vramGB: 16 });
+    expect(plainAt12.contextSize).toBe(65536);
+    expect(plainAt12.speculative).toBeUndefined();
+    // The -mtp file on 8 GB (installed by hand) stays at the 8 GB settings
+    const mtpAt8 = resolveServerProfile(model, mtp!, { vramGB: 8 });
+    expect(mtpAt8.contextSize).toBe(32768);
+    expect(mtpAt8.speculative).toBeUndefined();
+    // Downloads pick the -mtp file only from 12 GB
+    expect(pickModelFile(model.files, 12)?.name).toBe(mtp!.name);
+    expect(pickModelFile(model.files, 8)?.name).toBe(plain!.name);
+  });
+
+  it("applies the most specific setting: file tier, file, variant tier, variant", () => {
+    const placement = (ubatchSize: number) => ({
+      allLayersOnGpu: true as const,
+      ubatchSize,
+    });
+    const variant = {
+      contextSize: 8192,
+      serverPlacement: placement(256),
+      tiers: [
+        { minVramGB: 24, contextSize: 131072 },
+        { minVramGB: 12, contextSize: 32768, serverPlacement: placement(512) },
+      ],
+    };
+    const file = {
+      tiers: [{ minVramGB: 16, serverPlacement: placement(2048) }],
+    };
+    const at = (vramGB: number | null) =>
+      resolveServerProfile(variant, file, { vramGB });
+    expect(at(null)).toMatchObject({
+      contextSize: 8192,
+      placement: placement(256),
+    });
+    expect(at(11)).toMatchObject({
+      contextSize: 8192,
+      placement: placement(256),
+    });
+    expect(at(12)).toMatchObject({
+      contextSize: 32768,
+      placement: placement(512),
+    });
+    expect(at(16)).toMatchObject({
+      contextSize: 32768,
+      placement: placement(2048),
+    });
+    expect(at(24)).toMatchObject({
+      contextSize: 131072,
+      placement: placement(2048),
+    });
+    expect(
+      resolveServerProfile(variant, { contextSize: 4096 }, { vramGB: 24 })
+        .contextSize
+    ).toBe(4096);
+  });
+
+  it("picks the highest tier the GPU meets, and none for an unknown GPU", () => {
+    const tiers = [{ minVramGB: 8 }, { minVramGB: 16 }, { minVramGB: 12 }];
+    expect(pickTier(tiers, 12)).toEqual({ minVramGB: 12 });
+    expect(pickTier(tiers, 100)).toEqual({ minVramGB: 16 });
+    expect(pickTier(tiers, 6)).toBeUndefined();
+    expect(pickTier(tiers, null)).toBeUndefined();
+    expect(pickTier(undefined, 12)).toBeUndefined();
   });
 
   it("lets a file override its variant, and a variant set a budget for all its files", () => {

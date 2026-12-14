@@ -20,6 +20,11 @@ export interface SamplingValues {
 export interface RecommendedSampling extends Partial<SamplingValues> {
   /** Where the values come from, for the settings panel */
   source: "model" | "catalog";
+  /**
+   * The model's own cap while tools are available (catalog
+   * toolTemperatureCap); TOOL_TEMPERATURE_CAP when unset
+   */
+  toolTemperatureCap?: number;
 }
 
 const finite = (value: unknown): number | undefined =>
@@ -57,6 +62,14 @@ export function samplingFromGguf(
  */
 export const TOOL_TEMPERATURE_CAP = 0.5;
 
+/** The highest temperature a recommendation gets while tools are available */
+export function toolTemperatureCap(
+  recommended:
+    Pick<RecommendedSampling, "toolTemperatureCap"> | null | undefined
+): number {
+  return recommended?.toolTemperatureCap ?? TOOL_TEMPERATURE_CAP;
+}
+
 /**
  * What a request uses: the model's recommendation where it gives one, the
  * user's setting where it does not. A model that states its sampling but
@@ -73,7 +86,7 @@ export function effectiveSampling(
   const temperature = recommended.temperature ?? user.temperature;
   return {
     temperature: toolsAvailable
-      ? Math.min(temperature, TOOL_TEMPERATURE_CAP)
+      ? Math.min(temperature, toolTemperatureCap(recommended))
       : temperature,
     topK: recommended.topK ?? user.topK,
     topP: recommended.topP ?? user.topP,

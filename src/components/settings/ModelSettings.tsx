@@ -10,7 +10,7 @@ import { useRecommendedSampling } from "@/hooks/useRecommendedSampling";
 import {
   describeSampling,
   effectiveSampling,
-  TOOL_TEMPERATURE_CAP,
+  toolTemperatureCap,
   type RecommendedSampling,
   type SamplingValues,
 } from "@/services/modelSampling";
@@ -38,7 +38,7 @@ function samplingNote(
       ? `${model.displayName}'s file recommends`
       : `SHIELD uses the published settings for ${model.displayName}:`;
   const cap = capped
-    ? ` While tools are on, the temperature stays at ${TOOL_TEMPERATURE_CAP} so paths and names are copied exactly.`
+    ? ` While tools are on, the temperature stays at ${toolTemperatureCap(recommended)} so paths and names are copied exactly.`
     : "";
   return on
     ? `${from} ${describeSampling(values)}.${cap}`

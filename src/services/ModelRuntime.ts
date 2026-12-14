@@ -34,6 +34,7 @@ import type {
 import {
   getHardwareInfo,
   getLlamaBindings,
+  nominalGB,
   resolveModelFile,
   resolveModelPath,
   setModelsDir,
@@ -291,7 +292,8 @@ export class ModelRuntime {
     }
 
     const installed = await resolveModelFile(config.id);
-    const profile = resolveServerProfile(model, installed.file);
+    const { vramGB } = await getHardwareInfo();
+    const profile = resolveServerProfile(model, installed.file, { vramGB });
     const contextSize =
       config.contextSize ?? (await this.getContextPlan(config.id)).recommended;
     await this.server.load({
@@ -303,6 +305,8 @@ export class ModelRuntime {
       reasoningEffort: profile.reasoningEffort,
       reasoningBudget: profile.reasoningBudget,
       presencePenalty: profile.presencePenalty,
+      speculative: profile.speculative,
+      minP: profile.minP,
     });
 
     this.engine = "server";
@@ -334,9 +338,11 @@ export class ModelRuntime {
     const modelPath = installed.path;
     let plan = this.serverPlans.get(modelPath);
     if (!plan) {
-      const profile = resolveServerProfile(model, installed.file);
       plan = getLlamaBindings().then(async (llama) => {
         const { total } = await llama.getVramState();
+        const profile = resolveServerProfile(model, installed.file, {
+          vramGB: llama.gpu === false ? null : nominalGB(total),
+        });
         return planServerContext(
           modelPath,
           llama,
@@ -371,10 +377,16 @@ export class ModelRuntime {
           )
         )
         .catch(() => null)
-        .then((fromFile) => {
-          if (fromFile) return fromFile;
-          const catalog = getModelById(modelId)?.sampling;
-          return catalog ? { source: "catalog" as const, ...catalog } : null;
+        .then((fromFile): RecommendedSampling | null => {
+          const model = getModelById(modelId);
+          // The server's --min-p, not a request value
+          const { minP: _minP, ...catalog } = model?.sampling ?? {};
+          const found: RecommendedSampling | null =
+            fromFile ??
+            (model?.sampling ? { source: "catalog", ...catalog } : null);
+          return found && model?.toolTemperatureCap !== undefined
+            ? { ...found, toolTemperatureCap: model.toolTemperatureCap }
+            : found;
         });
       this.samplings.set(modelId, found);
     }

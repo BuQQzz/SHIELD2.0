@@ -27,9 +27,22 @@ describe("profiles/models.json", () => {
     expect(CATALOG_VERSION).toBe(bundled.catalogVersion);
   });
 
-  it("gives the app exactly the catalog it had in TypeScript", () => {
+  it("has changed from the catalog it had in TypeScript only by the listed additions", () => {
+    // Each change since the move to JSON (2026-12-14), undone here, so any
+    // other edit to an existing model shows up as a failure to look at
+    const MTP = "Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf";
+    const undo = withoutNotes(MODEL_FAMILIES) as typeof before.families;
+    for (const variant of undo.flatMap((f) => f.variants)) {
+      if (variant.id !== "bonsai-2.5-27b") continue;
+      const v = variant as Record<string, unknown> & typeof variant;
+      delete v.sampling;
+      delete v.tiers;
+      v.files = v.files.filter((file) => file.name !== MTP);
+      v.uri = before.families[2]!.variants[0]!.uri;
+      v.size = before.families[2]!.variants[0]!.size;
+    }
     expect(DEFAULT_MODEL_ID).toBe(before.defaultModelId);
-    expect(withoutNotes(MODEL_FAMILIES)).toEqual(before.families);
+    expect(undo).toEqual(before.families);
   });
 });
 
@@ -111,6 +124,29 @@ describe("checkProfileCatalog", () => {
         ])
       );
     }
+  });
+
+  it("checks tiers, speculative decoding, min-p and the tool temperature cap", () => {
+    const file = copy();
+    const variant = file.families[1].variants[0];
+    variant.toolTemperatureCap = 3;
+    variant.sampling = { minP: -0.1 };
+    variant.tiers = [
+      { minVramGB: 12, speculative: { type: "eagle" } },
+      { minVramGB: 16, serverArgs: "--n-gpu-layers 0" },
+    ];
+    variant.files[0].speculative = { type: "draft-mtp", draftMax: 99 };
+    const at = "families[1].variants[0]";
+    const result = checkProfileCatalog(file);
+    expect(result.ok ? [] : result.errors).toEqual(
+      expect.arrayContaining([
+        `${at}.toolTemperatureCap: must be from 0 to 2`,
+        `${at}.sampling.minP: must be from 0 to 1`,
+        `${at}.tiers[0].speculative.type: must be one of ngram-mod, draft-mtp, none`,
+        `${at}.tiers[1]: unknown field "serverArgs"`,
+        `${at}.files[0].speculative.draftMax: must be from 1 to 16`,
+      ])
+    );
   });
 
   it("accepts a new family and provider without a code change", () => {
