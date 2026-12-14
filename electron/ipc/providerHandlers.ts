@@ -2,7 +2,7 @@ import { app, ipcMain, safeStorage } from "electron";
 import path from "path";
 import type { ModelRuntime } from "../../src/services/ModelRuntime.js";
 import { listRemoteModels } from "../../src/services/remote/remoteModels.js";
-import { setMemorySharing } from "../../src/services/LlamaServerProvider.js";
+import { setMemorySharing } from "../../src/services/llamaServer/memoryHooks.js";
 import type {
   ProviderInput,
   ProviderTestResult,

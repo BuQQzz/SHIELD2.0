@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { LlamaServerProvider } from "./LlamaServerProvider";
 import {
-  LlamaServerProvider,
   replyTokenLimit,
   STALL_MS,
   MIN_REPLY_TOKENS,
   nextPromptTokens,
   overflowedPrompt,
-} from "./LlamaServerProvider";
+} from "./llamaServer/limits";
 import { NUDGE_NOTE } from "./llamaServer/rescue";
 import type { SavedMessage } from "./taskCapsule";
 

@@ -5,7 +5,7 @@ import { ConversationStorageService } from "../services/ConversationStorageServi
 import { MemoryIndex } from "../services/memory/memoryIndex.js";
 import type { MemoryConversation } from "../services/memory/memoryEntries.js";
 import { MemoryNotesStore } from "../services/memory/memoryNotesStore.js";
-import { setMemoryHooks } from "../../src/services/LlamaServerProvider.js";
+import { setMemoryHooks } from "../../src/services/llamaServer/memoryHooks.js";
 import {
   CHECKS_PER_SESSION,
   fileAnchors,
