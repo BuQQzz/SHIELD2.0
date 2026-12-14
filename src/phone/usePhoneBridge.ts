@@ -240,6 +240,15 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
       }
       // Let the last state from the turn render before reading it
       await new Promise((r) => setTimeout(r, 0));
+      // The desktop's send shows its own errors and returns: a turn it
+      // refused (a full context, no reply) ended as "done" with nothing,
+      // and the phone's reply vanished without a word (2026-12-13). Its
+      // error is cleared as each send starts, so one set now is this turn's.
+      const refused = latest.current.loadError;
+      if (outcome === "done" && refused) {
+        outcome = "failed";
+        error = refused;
+      }
       const s = snapshot();
       const title = latest.current.conversation?.title;
       if (s)

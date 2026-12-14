@@ -178,3 +178,37 @@ describe("usePhoneBridge code sessions", () => {
     }
   });
 });
+
+describe("usePhoneBridge turns the desktop refuses", () => {
+  it("ends a turn the desktop refused as failed, with its reason", async () => {
+    const reason =
+      "The tools of your connected services leave too little room.";
+    const p = props({
+      conversation: { id: "chat-1", title: "Chat", messageCount: 2 },
+    });
+    // The desktop's send shows its error and returns, as handleSendMessage does
+    p.send = vi.fn(async () => {
+      p.loadError = reason;
+    });
+    renderHook(() => usePhoneBridge(p));
+    await act(async () =>
+      listener?.(
+        {
+          type: "chat.send",
+          requestId: "r1",
+          chatId: "chat-1",
+          text: "List the files",
+          clientMessageId: "m1",
+        },
+        "conn1"
+      )
+    );
+    await vi.waitFor(() =>
+      expect(sent.some((f) => f.type === "turn.ended")).toBe(true)
+    );
+    expect(sent.find((f) => f.type === "turn.ended")).toMatchObject({
+      outcome: "failed",
+      error: reason,
+    });
+  });
+});
