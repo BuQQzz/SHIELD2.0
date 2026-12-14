@@ -30,6 +30,8 @@ The work comes in phases, one PR each:
 
 **`toolCallParsing.ts` split too (1,255 lines before).** Callers still import from `src/handlers/toolCallParsing.ts`, which keeps `extractToolCalls` and re-exports the rest; the work is in `src/handlers/toolCalls/`: `types`, `jsonRepair` (the argument repairs and `parseJson`), `normalizeArgs`, `openAiCalls`, `xmlCalls`, `qwenCalls`, `callMarkup` (a model's own markup into SHIELD's), `callDisplay` (the text shown, final and streaming) and `unfinishedCalls` (cut-off and unreadable calls). Checked in the app on the 4070: a Code session listed and read files with six tool calls, shown as one tool group.
 
+**`App.tsx` split too (1,072 lines before).** It is now the order of hooks in `src/app/` (the order their effects run in): `useAppCore` (state, the open conversation, the tool policy), `useAppSetup` (startup, tool requests, the system prompt), `useSessionView` (the session's kind, folder, AGENTS.md, memory, history), `useModelSwitch`, `useChatTurns` (sending and running a turn), `usePhoneModels`, then the phone bridge, `useTurnActions` (continue, resume, edit, regenerate, queue); `AppView` and `AppDialogs` draw it. The phone bridge block and `handleNewSession` stayed in `App.tsx` word for word, so the phone Code mode branches (PRs #80-#83) still merge: tried on `feat/phone-code-docs`, `App.tsx` merged clean and type-checked. Checked in the app on the 4070: chat, library, plugins, Settings, the switch-model dialog, and a Code session with six tool calls and the AGENTS.md hint.
+
 Still decided by the model's name: the Gemma 4 native-tools check in `usesNativeToolCalling` (`src/config/systemPrompts.ts`), and the prompt family of a model outside the library.
 
 ## SHIELD for Android (2026-12-09 → 12; start here for phone work)
@@ -274,7 +276,7 @@ The user asked whether switching models mid-chat degrades output, and to confirm
 
 What was built:
 
-- Picking a **different** model in a chat that already has messages opens `components/chat/SwitchModelDialog.tsx`: **Hand off & start new session** (recommended), **Switch anyway**, Cancel. The guard (`selectModel` in `App.tsx`) covers the sidebar picker, the composer picker, the Library and the Code hint; re-selecting the current model is silent.
+- Picking a **different** model in a chat that already has messages opens `components/chat/SwitchModelDialog.tsx`: **Hand off & start new session** (recommended), **Switch anyway**, Cancel. The guard (`selectModel` in `src/app/useModelSwitch.ts`) covers the sidebar picker, the composer picker, the Library and the Code hint; re-selecting the current model is silent.
 - **The handoff** (`handlers/handoff.ts`): the parting model writes a short briefing (GOAL / DONE / DECIDED / OPEN / CAUTION) in a **throwaway agent session** that never touches the chat's history; a **mechanical** briefing (goal, files touched, failed steps, what is open) stands in if the model errors or answers with nothing. A new session then opens on the new model, same kind/folder/project, with the briefing **in the box, ready to send**.
 - **Not auto-sent, on purpose:** it would otherwise cost a generation the user did not ask for. Easy to change if wanted.
 - 9 new tests. **Not yet seen:** a live switch-and-handoff in the app.
