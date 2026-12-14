@@ -32,6 +32,18 @@ The work comes in phases, one PR each:
 
 **`App.tsx` split too (1,072 lines before).** It is now the order of hooks in `src/app/` (the order their effects run in): `useAppCore` (state, the open conversation, the tool policy), `useAppSetup` (startup, tool requests, the system prompt), `useSessionView` (the session's kind, folder, AGENTS.md, memory, history), `useModelSwitch`, `useChatTurns` (sending and running a turn), `usePhoneModels`, then the phone bridge, `useTurnActions` (continue, resume, edit, regenerate, queue); `AppView` and `AppDialogs` draw it. The phone bridge block and `handleNewSession` stayed in `App.tsx` word for word, so the phone Code mode branches (PRs #80-#83) still merge: tried on `feat/phone-code-docs`, `App.tsx` merged clean and type-checked. Checked in the app on the 4070: chat, library, plugins, Settings, the switch-model dialog, and a Code session with six tool calls and the AGENTS.md hint.
 
+**Five more split (2026-12-14), each kept as the entry point that re-exports what importers use:**
+
+| File (lines before → after)              | Its parts                                                                                                                                                            |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hooks/useMCPDialogs.ts` (756 → 294)     | `hooks/mcpDialogs/`: the checks on a call, preparing it, the permission bar's request, the checks that ask the file server                                           |
+| `config/systemPrompts.ts` (680 → 229)    | `config/prompts/`: the base and capability prompts, the working rules, the tool prompts, Plan mode                                                                   |
+| `services/taskCapsule.ts` (641 → 140)    | `services/capsule/`: the steps list, the note, rendering, the kept history, restoring a saved chat                                                                   |
+| `agents/agentRunner.ts` (629 → 225)      | `agents/runner/`: a call within the role's limits and the turn after it (`agentTools`), the final report (`finishRun`); the run's counters are one `RunState` object |
+| `handlers/messageHandler.ts` (603 → 174) | `handlers/send/`: the message the model gets, the first reply and its retry, the tool rounds, the after-turn record note                                             |
+
+The 300-line rule is now in `AGENTS.md` and `CLAUDE.md` at the root as well as the Copilot instructions, with how the CI counts and how to split.
+
 Still decided by the model's name: the Gemma 4 native-tools check in `usesNativeToolCalling` (`src/config/systemPrompts.ts`), and the prompt family of a model outside the library.
 
 ## SHIELD for Android (2026-12-09 → 12; start here for phone work)
