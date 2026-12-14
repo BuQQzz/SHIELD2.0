@@ -1,0 +1,509 @@
+{
+  "defaultModelId": "bonsai-2.5-27b",
+  "families": [
+    {
+      "id": "qwen",
+      "name": "Qwen",
+      "provider": "Alibaba",
+      "description": "Qwen3-Coder for agent and coding work; Qwen3.8 for everyday use.",
+      "variants": [
+        {
+          "id": "qwen3-coder-30b",
+          "name": "Qwen3-Coder-30B-A3B-Instruct",
+          "displayName": "Qwen3 Coder 30B",
+          "description": "Mixture-of-experts coder, 3B parameters active per token. The best-tested model with SHIELD's tools. Its experts run from system RAM while everything else stays on the GPU.",
+          "contextSize": 32768,
+          "provider": "Alibaba",
+          "releaseDate": "2025-07",
+          "chatTemplate": "qwen",
+          "roles": ["agent", "coding"],
+          "runtime": "llama-server",
+          "team": {
+            "fit": "untested",
+            "note": "Not tried as a team: it needs an 18.6 GB download that did not fit the test machine."
+          },
+          "sampling": {
+            "temperature": 0.7,
+            "topP": 0.8,
+            "topK": 20,
+            "repeatPenalty": 1.05
+          },
+          "files": [
+            {
+              "name": "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+              "hfRepo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",
+              "sizeBytes": 18560000000,
+              "minVRAM": 0
+            }
+          ],
+          "capabilities": {
+            "toolCalling": true,
+            "complexReasoning": true,
+            "webSearch": true,
+            "structuredOutput": true,
+            "longContext": true,
+            "codeGeneration": true,
+            "multilingual": "good",
+            "temperatureRange": {
+              "min": 0.1,
+              "max": 1,
+              "default": 0.7
+            }
+          },
+          "hardware": {
+            "minVRAM": 8,
+            "recommendedVRAM": 12,
+            "minRAM": 24,
+            "recommendedRAM": 32
+          },
+          "familyId": "qwen",
+          "uri": "hf:unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+          "size": "18.6 GB"
+        },
+        {
+          "id": "qwen3.8-27b",
+          "name": "Qwen3.8-27B",
+          "displayName": "Qwen3.8 27B",
+          "description": "Qwen's newest general model: chat, writing, reasoning and code. SHIELD picks the quantization that fits your GPU.",
+          "contextSize": 8192,
+          "provider": "Alibaba",
+          "releaseDate": "2026-08",
+          "chatTemplate": "qwen",
+          "roles": ["chat", "vision"],
+          "runtime": "llama-server",
+          "nativeToolCalls": true,
+          "reasoningEffort": "medium",
+          "presencePenalty": 1.5,
+          "files": [
+            {
+              "name": "Qwen3.8-27B-UD-Q4_K_M.gguf",
+              "hfRepo": "unsloth/Qwen3.8-27B-GGUF",
+              "sizeBytes": 16460000000,
+              "minVRAM": 16,
+              "aliases": ["Qwen3.8-27B-Q4_K_M.gguf"]
+            },
+            {
+              "name": "Qwen3.8-27B-UD-IQ3_XXS.gguf",
+              "hfRepo": "unsloth/Qwen3.8-27B-GGUF",
+              "sizeBytes": 10930000000,
+              "minVRAM": 12
+            },
+            {
+              "name": "Qwen3.8-27B-UD-IQ2_XXS.gguf",
+              "hfRepo": "unsloth/Qwen3.8-27B-GGUF",
+              "sizeBytes": 7270000000,
+              "minVRAM": 10
+            },
+            {
+              "name": "Qwen3.8-27B-UD-IQ1_M.gguf",
+              "hfRepo": "unsloth/Qwen3.8-27B-GGUF",
+              "sizeBytes": 6730000000,
+              "minVRAM": 0,
+              "caution": "Below 10 GB of GPU memory this is a 1-bit version: slower (often 1-4 minutes a step) and less steady on longer coding tasks. Bonsai 2.5 27B is the steadier choice on this card.",
+              "serverPlacement": {
+                "allLayersOnGpu": true,
+                "ubatchSize": 256,
+                "kvCacheType": "q8_0",
+                "cudaGraphs": false
+              },
+              "contextSize": 12288,
+              "reasoningEffort": "low",
+              "reasoningBudget": 1024
+            }
+          ],
+          "capabilities": {
+            "toolCalling": true,
+            "complexReasoning": true,
+            "webSearch": true,
+            "structuredOutput": true,
+            "longContext": true,
+            "codeGeneration": true,
+            "multilingual": "excellent",
+            "temperatureRange": {
+              "min": 0.1,
+              "max": 1,
+              "default": 0.7
+            }
+          },
+          "hardware": {
+            "minVRAM": 8,
+            "recommendedVRAM": 16,
+            "minRAM": 16,
+            "recommendedRAM": 32
+          },
+          "familyId": "qwen",
+          "uri": "hf:unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q4_K_M.gguf",
+          "size": "16.5 GB"
+        }
+      ]
+    },
+    {
+      "id": "gemma",
+      "name": "Gemma 4",
+      "provider": "Google",
+      "description": "Fast everyday models that fit entirely on the GPU.",
+      "variants": [
+        {
+          "id": "gemma-4-12b",
+          "name": "Gemma-4-12B-it",
+          "displayName": "Gemma 4 12B",
+          "description": "Quick, capable everyday model. Fits entirely on a 12 GB GPU with room left for context.",
+          "contextSize": 8192,
+          "provider": "Google",
+          "chatTemplate": "gemma",
+          "roles": ["chat", "vision"],
+          "runtime": "llama-server",
+          "files": [
+            {
+              "name": "gemma-4-12b-it-Q4_K_M.gguf",
+              "hfRepo": "unsloth/gemma-4-12b-it-GGUF",
+              "sizeBytes": 7120000000,
+              "minVRAM": 0
+            }
+          ],
+          "capabilities": {
+            "toolCalling": true,
+            "complexReasoning": true,
+            "webSearch": true,
+            "structuredOutput": true,
+            "longContext": true,
+            "codeGeneration": true,
+            "multilingual": "excellent",
+            "temperatureRange": {
+              "min": 0.1,
+              "max": 1.2,
+              "default": 0.7
+            }
+          },
+          "hardware": {
+            "minVRAM": 8,
+            "recommendedVRAM": 10,
+            "minRAM": 16,
+            "recommendedRAM": 16
+          },
+          "familyId": "gemma",
+          "uri": "hf:unsloth/gemma-4-12b-it-GGUF/gemma-4-12b-it-Q4_K_M.gguf",
+          "size": "7.1 GB"
+        },
+        {
+          "id": "gemma-4-e4b",
+          "name": "Gemma-4-E4B-it",
+          "displayName": "Gemma 4 E4B",
+          "description": "Small and fast, for GPUs with 4-8 GB. Not yet benchmarked with SHIELD's tools.",
+          "contextSize": 8192,
+          "provider": "Google",
+          "chatTemplate": "gemma",
+          "roles": ["small", "chat", "vision"],
+          "runtime": "llama-server",
+          "files": [
+            {
+              "name": "gemma-4-E4B-it-Q4_K_M.gguf",
+              "hfRepo": "unsloth/gemma-4-E4B-it-GGUF",
+              "sizeBytes": 4980000000,
+              "minVRAM": 0
+            }
+          ],
+          "capabilities": {
+            "toolCalling": true,
+            "complexReasoning": false,
+            "webSearch": true,
+            "structuredOutput": true,
+            "longContext": false,
+            "codeGeneration": true,
+            "multilingual": "good",
+            "temperatureRange": {
+              "min": 0.1,
+              "max": 1.2,
+              "default": 0.7
+            }
+          },
+          "hardware": {
+            "minVRAM": 4,
+            "recommendedVRAM": 6,
+            "minRAM": 8,
+            "recommendedRAM": 16
+          },
+          "familyId": "gemma",
+          "uri": "hf:unsloth/gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M.gguf",
+          "size": "5.0 GB"
+        }
+      ]
+    },
+    {
+      "id": "bonsai",
+      "name": "Bonsai",
+      "provider": "PrismML",
+      "description": "Ternary-weight models: a 27B model in 6 GB, with a long context window on a mid-range GPU.",
+      "variants": [
+        {
+          "id": "bonsai-2.5-27b",
+          "name": "Ternary-Bonsai-2.5-27B",
+          "displayName": "Bonsai 2.5 27B",
+          "description": "Bonsai 2 27B retrained for agent work: steadier on long, many-step coding tasks, in the same 6 GB. Runs fully on an 8 GB GPU with a 32k context window, about 40 tok/s on an RTX 2070 SUPER.",
+          "contextSize": 32768,
+          "serverPlacement": {
+            "allLayersOnGpu": true,
+            "ubatchSize": 512,
+            "kvCacheType": "q8_0",
+            "cudaGraphs": false
+          },
+          "reasoningEffort": "medium",
+          "nativeToolCalls": true,
+          "remindToRun": true,
+          "presencePenalty": 1.5,
+          "provider": "PrismML",
+          "chatTemplate": "generic",
+          "roles": ["agent", "coding", "long-context", "chat"],
+          "runtime": "prism-llama-server",
+          "team": {
+            "fit": "untested",
+            "note": "Passed all ten solo Code runs of a five-task comparison with Bonsai 2 27B, with no failed calls (2026-11-25). Not run as a team yet."
+          },
+          "files": [
+            {
+              "name": "Ternary-Bonsai-2.5-27B-PTQ1_0.gguf",
+              "hfRepo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+              "sizeBytes": 5990000000,
+              "minVRAM": 0,
+              "reasoningBudget": 2560
+            }
+          ],
+          "capabilities": {
+            "toolCalling": true,
+            "complexReasoning": true,
+            "webSearch": true,
+            "structuredOutput": true,
+            "longContext": true,
+            "codeGeneration": true,
+            "multilingual": "good",
+            "temperatureRange": {
+              "min": 0.1,
+              "max": 1,
+              "default": 0.7
+            }
+          },
+          "hardware": {
+            "minVRAM": 8,
+            "recommendedVRAM": 12,
+            "minRAM": 16,
+            "recommendedRAM": 32
+          },
+          "familyId": "bonsai",
+          "uri": "hf:prism-ml/Ternary-Bonsai-2.5-27B-GGUF/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf",
+          "size": "6.0 GB"
+        },
+        {
+          "id": "bonsai-2-27b",
+          "name": "Ternary-Bonsai-2-27B",
+          "displayName": "Bonsai 2 27B",
+          "description": "27B model at 1.58 bits per weight. Runs fully on an 8 GB GPU with a 32k context window, about 40 tok/s on an RTX 2070 SUPER.",
+          "contextSize": 32768,
+          "serverPlacement": {
+            "allLayersOnGpu": true,
+            "ubatchSize": 512,
+            "kvCacheType": "q8_0",
+            "cudaGraphs": false
+          },
+          "reasoningEffort": "medium",
+          "nativeToolCalls": true,
+          "remindToRun": true,
+          "presencePenalty": 1.5,
+          "provider": "PrismML",
+          "chatTemplate": "generic",
+          "roles": ["agent", "coding", "long-context", "chat"],
+          "runtime": "prism-llama-server",
+          "team": {
+            "fit": "untested",
+            "note": "Passed all six solo Code tasks in a three-round comparison, with one failed call (2026-10-29). Not run as a team yet."
+          },
+          "files": [
+            {
+              "name": "Ternary-Bonsai-2-27B-PTQ1_0.gguf",
+              "hfRepo": "prism-ml/Ternary-Bonsai-2-27B-gguf",
+              "sizeBytes": 5950000000,
+              "minVRAM": 0,
+              "reasoningBudget": 2560
+            }
+          ],
+          "capabilities": {
+            "toolCalling": true,
+            "complexReasoning": true,
+            "webSearch": true,
+            "structuredOutput": true,
+            "longContext": true,
+            "codeGeneration": true,
+            "multilingual": "good",
+            "temperatureRange": {
+              "min": 0.1,
+              "max": 1,
+              "default": 0.7
+            }
+          },
+          "hardware": {
+            "minVRAM": 8,
+            "recommendedVRAM": 12,
+            "minRAM": 16,
+            "recommendedRAM": 32
+          },
+          "familyId": "bonsai",
+          "uri": "hf:prism-ml/Ternary-Bonsai-2-27B-gguf/Ternary-Bonsai-2-27B-PTQ1_0.gguf",
+          "size": "6.0 GB"
+        },
+        {
+          "id": "bonsai-2-9b",
+          "name": "Ternary-Bonsai-2-9B",
+          "displayName": "Bonsai 2 9B",
+          "description": "9B model at 2 bits per weight: 2.4 GB on disk, about twice as fast as the 27B.",
+          "contextSize": 32768,
+          "provider": "PrismML",
+          "chatTemplate": "generic",
+          "roles": ["small", "chat"],
+          "runtime": "prism-llama-server",
+          "team": {
+            "fit": "untested",
+            "note": "Passed one small bug fix as a team in the app (2026-10-22), about twice as fast as the 27B. Not tried on bigger tasks."
+          },
+          "files": [
+            {
+              "name": "Ternary-Bonsai-2-9B-PQ2_0.gguf",
+              "hfRepo": "prism-ml/Ternary-Bonsai-2-9B-gguf",
+              "sizeBytes": 2416851840,
+              "minVRAM": 0
+            }
+          ],
+          "capabilities": {
+            "toolCalling": true,
+            "complexReasoning": true,
+            "webSearch": true,
+            "structuredOutput": true,
+            "longContext": true,
+            "codeGeneration": false,
+            "multilingual": "good",
+            "temperatureRange": {
+              "min": 0.1,
+              "max": 1,
+              "default": 0.7
+            }
+          },
+          "hardware": {
+            "minVRAM": 4,
+            "recommendedVRAM": 6,
+            "minRAM": 8,
+            "recommendedRAM": 16
+          },
+          "familyId": "bonsai",
+          "uri": "hf:prism-ml/Ternary-Bonsai-2-9B-gguf/Ternary-Bonsai-2-9B-PQ2_0.gguf",
+          "size": "2.4 GB"
+        },
+        {
+          "id": "bonsai-8b",
+          "name": "Bonsai-8B",
+          "displayName": "Bonsai 8B",
+          "description": "8B model at 1 bit per weight: 1.2 GB on disk and very fast. Fine for chat, too weak for multi-step tool work.",
+          "contextSize": 32768,
+          "provider": "PrismML",
+          "chatTemplate": "generic",
+          "roles": ["small", "chat"],
+          "runtime": "prism-llama-server",
+          "team": {
+            "fit": "poor",
+            "note": "Failed the team check: it called the delegate tool with no role, so nothing was delegated (2026-10-22). Too weak for multi-step tool work."
+          },
+          "files": [
+            {
+              "name": "Bonsai-8B-Q1_0.gguf",
+              "hfRepo": "prism-ml/Bonsai-8B-gguf",
+              "sizeBytes": 1158654496,
+              "minVRAM": 0
+            }
+          ],
+          "capabilities": {
+            "toolCalling": false,
+            "complexReasoning": false,
+            "webSearch": true,
+            "structuredOutput": false,
+            "longContext": false,
+            "codeGeneration": false,
+            "multilingual": "basic",
+            "temperatureRange": {
+              "min": 0.1,
+              "max": 1,
+              "default": 0.5
+            }
+          },
+          "hardware": {
+            "minVRAM": 2,
+            "recommendedVRAM": 4,
+            "minRAM": 4,
+            "recommendedRAM": 8
+          },
+          "familyId": "bonsai",
+          "uri": "hf:prism-ml/Bonsai-8B-gguf/Bonsai-8B-Q1_0.gguf",
+          "size": "1.2 GB"
+        }
+      ]
+    },
+    {
+      "id": "lfm",
+      "name": "LFM",
+      "provider": "Liquid AI",
+      "description": "Liquid's small hybrid models: fast and light, made for tool calling on small machines.",
+      "variants": [
+        {
+          "id": "lfm3-1.7b",
+          "name": "LFM3-1.7B",
+          "displayName": "LFM3 1.7B",
+          "description": "Liquid's small 1.7B model for quick chat: light and fast. Too weak for coding work. Needs a llama.cpp newer than the bundled one.",
+          "contextSize": 32768,
+          "provider": "Liquid AI",
+          "releaseDate": "2026-11",
+          "chatTemplate": "auto",
+          "roles": ["small", "chat"],
+          "runtime": "llama-server",
+          "team": {
+            "fit": "poor",
+            "note": "Not run as a team: 1 of 11 checks on the build-then-review task (2026-11-10), too weak for multi-step tool work."
+          },
+          "nativeToolCalls": true,
+          "sampling": {
+            "temperature": 0.1,
+            "topK": 50,
+            "repeatPenalty": 1.1
+          },
+          "files": [
+            {
+              "name": "LFM3-1.7B-Q8_0.gguf",
+              "hfRepo": "LiquidAI/LFM3-1.7B-GGUF",
+              "sizeBytes": 1846238496,
+              "minVRAM": 0,
+              "reasoningBudget": 1024
+            }
+          ],
+          "capabilities": {
+            "toolCalling": true,
+            "complexReasoning": false,
+            "webSearch": true,
+            "structuredOutput": true,
+            "longContext": true,
+            "codeGeneration": false,
+            "multilingual": "good",
+            "temperatureRange": {
+              "min": 0.1,
+              "max": 1,
+              "default": 0.1
+            }
+          },
+          "hardware": {
+            "minVRAM": 4,
+            "recommendedVRAM": 4,
+            "minRAM": 8,
+            "recommendedRAM": 8
+          },
+          "familyId": "lfm",
+          "uri": "hf:LiquidAI/LFM3-1.7B-GGUF/LFM3-1.7B-Q8_0.gguf",
+          "size": "1.8 GB"
+        }
+      ]
+    }
+  ]
+}
