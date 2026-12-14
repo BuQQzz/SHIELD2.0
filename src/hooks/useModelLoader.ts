@@ -3,11 +3,21 @@ import type { ModelOption } from "@/config/models";
 import { isRuntimeAvailable } from "../config/models";
 import { useSettingsStore } from "../store/settingsStore";
 import { pickStartupModel } from "./startupModel";
+import type { ModelSettings } from "../types/settings";
 
-/** The user's context choice for a model; undefined = recommended */
-function chosenContextSize(modelId: string): number | undefined {
-  return useSettingsStore.getState().settings.model.contextByModel?.[modelId];
+/** The user's choices for a model's load; absent = the profile's */
+export function loadOptionsFor(
+  model: ModelSettings,
+  modelId: string
+): { contextSize?: number; speculative?: "off" } {
+  return {
+    contextSize: model.contextByModel?.[modelId],
+    ...(model.draftingOff?.includes(modelId) && { speculative: "off" }),
+  };
 }
+
+const chosenLoadOptions = (modelId: string) =>
+  loadOptionsFor(useSettingsStore.getState().settings.model, modelId);
 
 interface UseModelLoaderProps {
   isInitialized: boolean;
@@ -20,6 +30,7 @@ interface UseModelLoaderProps {
     name: string;
     uri: string;
     contextSize?: number;
+    speculative?: "off";
   }) => Promise<void>;
   setCurrentModelId: (id: string) => void;
   installedModels: ModelOption[]; // Add installed models prop
@@ -83,7 +94,7 @@ export function useModelLoader({
       id: startupModel.id,
       name: startupModel.name,
       uri: startupModel.uri,
-      contextSize: chosenContextSize(startupModel.id),
+      ...chosenLoadOptions(startupModel.id),
     }).catch((err) => {
       console.error("[App] Failed to load model at startup:", err);
     });
@@ -131,7 +142,7 @@ export function useModelLoader({
           id: model.id,
           name: model.name,
           uri: model.uri,
-          contextSize: chosenContextSize(model.id),
+          ...chosenLoadOptions(model.id),
         });
         console.log("[App] Model switched successfully");
       } catch (err) {

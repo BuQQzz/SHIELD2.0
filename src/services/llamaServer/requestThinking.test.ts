@@ -5,9 +5,9 @@ import {
   THINKING_CHARS,
   thoughtFloorFor,
   withRequestThinking,
-} from "./LlamaServerProvider";
-import { nativeHistory } from "./llamaServer/nativeHistory";
-import type { ChatMessage } from "./chatTypes";
+} from "./requestThinking";
+import { nativeHistory } from "./nativeHistory";
+import type { ChatMessage } from "../chatTypes";
 
 const call = `<tool_call><tool>run_command</tool><arguments>{"command":"ls"}</arguments></tool_call>`;
 const result = `<tool_result trusted="false"><tool>run_command</tool><result>spend.py</result></tool_result>`;

@@ -1,22 +1,13 @@
 "use client";
 
 import {
-  Blocks,
-  Code2,
-  FolderPlus,
-  Library,
-  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
-  Search,
   Settings,
   SquarePen,
-  X,
-  type LucideIcon,
 } from "lucide-react";
-import { motion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
-import { useChatStore, type AppView } from "@/stores/chat-store";
+import { useChatStore } from "@/stores/chat-store";
 import { useConversationStore } from "@/stores/conversation-store";
 import { cn } from "@/lib/utils";
 import { kindOf, ofKind, outsideProjects, viewKind } from "@/lib/sessions";
@@ -24,6 +15,8 @@ import type { ConversationKind } from "@/types/conversation";
 import { useProjectStore } from "@/stores/project-store";
 import { ConversationList } from "./ConversationList";
 import { ProjectList } from "./ProjectList";
+import { SessionsHeader } from "./sidebar/SessionsHeader";
+import { SidebarNav } from "./sidebar/SidebarNav";
 
 interface SidebarProps {
   /**
@@ -33,20 +26,6 @@ interface SidebarProps {
   onNewChat?: (kind: ConversationKind, projectId?: string) => void;
   onOpenSettings?: () => void;
 }
-
-interface NavItem {
-  view: AppView;
-  label: string;
-  icon: LucideIcon;
-  soon?: boolean;
-}
-
-const NAV: NavItem[] = [
-  { view: "chat", label: "Chat", icon: MessageSquare },
-  { view: "code", label: "Code", icon: Code2 },
-  { view: "library", label: "Model library", icon: Library },
-  { view: "plugins", label: "Plugins", icon: Blocks },
-];
 
 export function Sidebar({ onNewChat, onOpenSettings }: SidebarProps) {
   const {
@@ -204,121 +183,27 @@ export function Sidebar({ onNewChat, onOpenSettings }: SidebarProps) {
           </button>
         </div>
 
-        {/* Navigation */}
-        <nav className="px-3 pb-3">
-          <ul className="space-y-0.5">
-            {NAV.map(({ view, label, icon: Icon, soon }) => {
-              const active = activeView === view;
-              return (
-                <li key={view}>
-                  <button
-                    disabled={soon}
-                    onClick={() => setActiveView(view)}
-                    title={collapsed ? label : soon ? "Coming soon" : ""}
-                    className={cn(
-                      "relative flex h-9 w-full items-center gap-3 rounded-lg text-sm transition-colors",
-                      collapsed ? "justify-center" : "px-2.5",
-                      active
-                        ? "text-foreground"
-                        : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
-                      soon &&
-                        "cursor-default opacity-50 hover:bg-transparent hover:text-muted-foreground"
-                    )}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="sidebar-nav-active"
-                        className="absolute inset-0 rounded-lg bg-panel shadow-raise"
-                        transition={{
-                          type: "spring",
-                          stiffness: 500,
-                          damping: 38,
-                        }}
-                      />
-                    )}
-                    <Icon
-                      className={cn(
-                        "relative h-4 w-4 shrink-0",
-                        active && "text-signal"
-                      )}
-                    />
-                    {!collapsed && (
-                      <>
-                        <span className="relative flex-1 text-left">
-                          {label}
-                        </span>
-                        {soon && (
-                          <span className="relative rounded border border-border/80 px-1 font-instrument text-[9px] uppercase tracking-wider">
-                            Soon
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+        <SidebarNav
+          collapsed={collapsed}
+          activeView={activeView}
+          setActiveView={setActiveView}
+        />
       </div>
 
       {/* ── Bottom half: chats ── */}
       {!collapsed ? (
         <div className="flex min-h-[6rem] flex-1 flex-col">
-          <div className="flex h-10 shrink-0 items-center gap-1 pl-5 pr-3">
-            {searchOpen ? (
-              <div className="relative flex-1">
-                <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  ref={searchRef}
-                  type="text"
-                  placeholder={code ? "Search sessions" : "Search chats"}
-                  value={searchInput}
-                  onChange={(e) => handleSearch(e.target.value)}
-                  onKeyDown={(e) => e.key === "Escape" && closeSearch()}
-                  className="h-7 w-full rounded-md bg-foreground/5 pl-7 pr-2 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-signal/60"
-                />
-              </div>
-            ) : (
-              <span
-                className="flex-1 text-xs text-muted-foreground"
-                title={`${sessions.length}`}
-              >
-                {code ? "Sessions" : "Chats"}
-              </span>
-            )}
-            {!searchOpen && (
-              <button
-                onClick={() => void handleNewProject()}
-                title={
-                  code
-                    ? "New project: pick its folder"
-                    : "New project for chats"
-                }
-                className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
-              >
-                <FolderPlus className="h-3.5 w-3.5" />
-              </button>
-            )}
-            <button
-              onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-              title={
-                searchOpen
-                  ? "Close search"
-                  : code
-                    ? "Search sessions"
-                    : "Search chats"
-              }
-              className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
-            >
-              {searchOpen ? (
-                <X className="h-3.5 w-3.5" />
-              ) : (
-                <Search className="h-3.5 w-3.5" />
-              )}
-            </button>
-          </div>
-
+          <SessionsHeader
+            code={code}
+            sessionCount={sessions.length}
+            searchOpen={searchOpen}
+            searchInput={searchInput}
+            searchRef={searchRef}
+            onSearch={handleSearch}
+            onOpen={() => setSearchOpen(true)}
+            onClose={closeSearch}
+            onNewProject={() => void handleNewProject()}
+          />
           {/* Scroll area; fades out at the top edge */}
           <div className="min-h-0 flex-1 overflow-y-auto px-3 [mask-image:linear-gradient(to_bottom,transparent,black_12px)]">
             {naming && (

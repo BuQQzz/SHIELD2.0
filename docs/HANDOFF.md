@@ -1,12 +1,72 @@
 # SHIELD — Session Handoff
 
-**Last session:** 2026-12-09 → 12 (Windows): SHIELD for Android, released in v0.5.0 to v0.5.2; see the Android section. Before that, 2026-11-07 → 09 on Linux (`test/growing-project`, stacked on `feat/agent-native-tools` → `feat/qwen38-native-history` → PR #56): the design thread with Astra, native tools for team agents, and a 20-step growing-project test with fixes, see the first update. Before that, 2026-11-04 → 06 (`fix/qwen38-8gb`, `feat/qwen38-native-history`): Qwen3.8 27B on the 8 GB card and native tool history. Before that, 2026-11-03 on Windows (`main`): a declutter pass. PR #49 removed unused files and packages; the docs pass moved finished plans, research and old feature write-ups to [archive/](./archive/). Before that, 2026-10-30 → 11-02 (PRs #47, #48), 2026-10-30 (PR #46), 2026-10-27 → 30 on Linux and 2026-10-26 → 29 on Windows.
+**Last session:** 2026-12-09 → 12 (Windows): SHIELD for Android, released in v0.5.0 to v0.5.2; see the Android section. Before that, 2026-11-15 → 26 on Linux (PRs #68, #69): hosted models, parallel Team and long runs, see that update. Before that, 2026-11-07 → 09 on Linux (`test/growing-project`, stacked on `feat/agent-native-tools` → `feat/qwen38-native-history` → PR #56): the design thread with Astra, native tools for team agents, and a 20-step growing-project test with fixes, see the first update. Before that, 2026-11-04 → 06 (`fix/qwen38-8gb`, `feat/qwen38-native-history`): Qwen3.8 27B on the 8 GB card and native tool history. Before that, 2026-11-03 on Windows (`main`): a declutter pass. PR #49 removed unused files and packages; the docs pass moved finished plans, research and old feature write-ups to [archive/](./archive/). Before that, 2026-10-30 → 11-02 (PRs #47, #48), 2026-10-30 (PR #46), 2026-10-27 → 30 on Linux and 2026-10-26 → 29 on Windows.
 **Branches (2026-11-03):** `main` is the only long-lived branch.
 **Tests:** 1394 passing, 7 skipped (2026-11-09); run `npx vitest run`, `npx tsc --noEmit`. `prettier --check` flags `src/components/ui/button.tsx` and `scripts/bench/mcp.ts`, already unformatted: do not run `prettier --write` over whole folders.
 
 **Tested in the app with (2026-10-20):** Bonsai 27B Q1_0 on an RTX 2070 SUPER 8 GB (Ubuntu 26.04), SHIELD-managed Prism llama-server at 32K, ~19 tok/s. Earlier sessions: Qwen3-Coder-30B and Gemma 4 12B on Windows.
 
 Read this first: the updates below, newest first, then [SHIELD_AGENT_ARCHITECTURE.md](./SHIELD_AGENT_ARCHITECTURE.md) (§21 agent teams, §17 decision log, §13 priorities, §20 evidence) and [testing/AGENT_BENCHMARK.md](./testing/AGENT_BENCHMARK.md). Updates from 2026-10-24 and earlier (the hang hunt, team fixes, the Linux port, agent teams v1, and the September work: Code view, terminal, memory, Gemma, model library) are in [archive/HANDOFF_HISTORY.md](./archive/HANDOFF_HISTORY.md); sections below that name them ("Update — 2026-10-23 → 24" and earlier) mean that file.
+
+## Model profiles (2026-12-14; start here for model work)
+
+The model catalog is now data: [`profiles/models.json`](../profiles/models.json), checked by `src/config/profileSchema.ts` and resolved for each load by `src/config/modelProfile.ts`. To add or tune a model, edit the JSON and raise `catalogVersion`; the how-to is [MODEL_PROFILES.md](./MODEL_PROFILES.md). The measurement comments that used to sit in `models.ts` are now `notes` in the JSON.
+
+The work comes in phases, one PR each:
+
+1. **Done (PR #85).** The data file, its check and the resolver, with no behavior change. Tests prove every library file loads with the same arguments as before.
+2. **Done (PR #86).** `tiers` (settings per GPU size), `speculative` (ngram-mod, PrismML's `draft-mtp`, or none) and `sampling.minP` (`--min-p`) from the profile, and a per-model `toolTemperatureCap`. A load reads the server's `--help` once per binary and falls back from `draft-mtp` to `ngram-mod` on a build without it. Bonsai 2.5 gets the `-mtp` file (picked from 12 GB), a 12 GB tier (64k, 1024-token batches, MTP for the `-mtp` file) and its model card's sampling.
+   - **Measured on the RTX 4070, 2026-12-14** (prism-b12128 installed as the managed runtime; the app, Code, Auto; write a script, fix two bugs, one exact edit): 3 of 3 with MTP and 3 of 3 without. Decode 65 tok/s with `draft-mtp` (69% of drafts accepted) against 36 without drafting, 1.8x; prompt reading 865 against 972 tok/s. 64k loaded in 11.0 GB with MTP (9.9 without; ~1.3 GB of that is the desktop), peak 11.1 of 12.3 GB.
+   - Not measured: 32k and 48k (smaller than the 64k that fits), and the 8 GB tier with the new sampling on the 2070.
+3. **Done (PR #87).** **Settings › Runtime › Model profiles › Check for model updates** fetches `profiles/models.json` from `main`; a valid, newer copy applies from the next start, with Undo. The how-to is in [MODEL_PROFILES.md](./MODEL_PROFILES.md) › Updates without a release. The per-model override that was missing is **Draft ahead (MTP)** in the Library's context menu. Context size per model and custom sampling were already settings.
+   - **Tried in the app on the 4070, 2026-12-14,** against a local test feed (`SHIELD_PROFILE_FEED`; version 3 with one extra model and one changed). Check listed the changes, Use it and Restart now brought version 3 in, and the Library showed the extra model. Back to the built-in profiles and a restart restored version 2. Turning MTP off for Bonsai 2.5 reloaded it without `--spec-type` (9.85 GB instead of 11.06 GB), and turning it back on restored `draft-mtp`.
+4. **Only if phase 2's 48K–64K runs call for it.** Compaction thresholds per profile.
+
+**Re-measuring a tier** (with the GPU free): install the runtime in Settings › Runtime and unset `SHIELD_LLAMA_SERVER` for the run; load the model in the app with `SHIELD_SERVER_LOG` set (and `SHIELD_SPEC_TYPE=none` for a run without drafting); read `print_timing` (eval time, draft acceptance) from the log and the peak from `nvidia-smi`; run short Code tasks in a scratch folder. On this PC the 4070 now has `prism-b12128` installed as the managed runtime; `SHIELD_LLAMA_SERVER`, where set, still wins.
+
+**Split for the 300-line limit (after phase 3).** `src/services/ModelRuntime.ts` is now only the facade the IPC layer calls; the work is in `src/services/engines/`: `LocalEngine` (the llama-server: load, memory check, context plans, recommended sampling), `RemoteEngine` (a hosted model: `prepare` checks the key, window and zero-retention route before anything is unloaded, then `attach`) and `AgentSessions` (sub-agent chats). The orphaned-server cleanup is `src/services/llamaServer/orphanedServer.ts`. `electron/preload.ts` only exposes the APIs; each group's calls are in `electron/bridge/` (`llamaApi`, `conversationApi`, `settingsApi`, `mcpApi`, `serviceApis`), bundled into the one preload file, which still loads nothing but `electron`. No behavior change: checked in the app on the 4070 (load at 64k with MTP, reload with MTP off, a repeat load that skips the restart, chat, a sub-agent session, a hosted model that fails to load leaving the local one running).
+
+**`LlamaServerProvider` split the same way (2,241 lines before).** The class you use is still `LlamaServerProvider`; it is built in layers, one file each in `src/services/llamaServer/`, bottom up: `sessionState` (the fields), `serverProcess` (start, stop, restart), `serverRequests` (notes, titles, provider retries), `roomMaking` (clearing and summarising), `contextView` (the context meter), then `chatSend`, `chatReply` and `chatChecks`, one request of `chat()` in order, its state in `chatAttempt`. Limits are in `limits.ts`, the thinking sent back in `requestThinking.ts`, the memory hooks in `memoryHooks.ts` and the test-run logs in `diagnostics.ts`; import those from there (the provider no longer re-exports them). Checked in the app on the 4070: a load, chat, the context meter, a native tool call, a sub-agent, Stop mid-reply, and the stuck bar's Restart (server restarted, message sent again).
+
+**`toolCallParsing.ts` split too (1,255 lines before).** Callers still import from `src/handlers/toolCallParsing.ts`, which keeps `extractToolCalls` and re-exports the rest; the work is in `src/handlers/toolCalls/`: `types`, `jsonRepair` (the argument repairs and `parseJson`), `normalizeArgs`, `openAiCalls`, `xmlCalls`, `qwenCalls`, `callMarkup` (a model's own markup into SHIELD's), `callDisplay` (the text shown, final and streaming) and `unfinishedCalls` (cut-off and unreadable calls). Checked in the app on the 4070: a Code session listed and read files with six tool calls, shown as one tool group.
+
+**`App.tsx` split too (1,072 lines before).** It is now the order of hooks in `src/app/` (the order their effects run in): `useAppCore` (state, the open conversation, the tool policy), `useAppSetup` (startup, tool requests, the system prompt), `useSessionView` (the session's kind, folder, AGENTS.md, memory, history), `useModelSwitch`, `useChatTurns` (sending and running a turn), `usePhoneModels`, then the phone bridge, `useTurnActions` (continue, resume, edit, regenerate, queue); `AppView` and `AppDialogs` draw it. The phone bridge block and `handleNewSession` stayed in `App.tsx` word for word, so the phone Code mode branches (PRs #80-#83) still merge: tried on `feat/phone-code-docs`, `App.tsx` merged clean and type-checked. Checked in the app on the 4070: chat, library, plugins, Settings, the switch-model dialog, and a Code session with six tool calls and the AGENTS.md hint.
+
+**Five more split (2026-12-14), each kept as the entry point that re-exports what importers use:**
+
+| File (lines before → after)              | Its parts                                                                                                                                                            |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hooks/useMCPDialogs.ts` (756 → 294)     | `hooks/mcpDialogs/`: the checks on a call, preparing it, the permission bar's request, the checks that ask the file server                                           |
+| `config/systemPrompts.ts` (680 → 229)    | `config/prompts/`: the base and capability prompts, the working rules, the tool prompts, Plan mode                                                                   |
+| `services/taskCapsule.ts` (641 → 140)    | `services/capsule/`: the steps list, the note, rendering, the kept history, restoring a saved chat                                                                   |
+| `agents/agentRunner.ts` (629 → 225)      | `agents/runner/`: a call within the role's limits and the turn after it (`agentTools`), the final report (`finishRun`); the run's counters are one `RunState` object |
+| `handlers/messageHandler.ts` (603 → 174) | `handlers/send/`: the message the model gets, the first reply and its retry, the tool rounds, the after-turn record note                                             |
+
+The 300-line rule is now in `AGENTS.md` and `CLAUDE.md` at the root as well as the Copilot instructions, with how the CI counts and how to split.
+
+**The rest split too (2026-12-14, PRs #93-#98).**
+
+- **CI:** File Size Analysis now fails a PR that adds a file over 300 lines or makes an over-limit file longer (#93).
+- **Code:** 23 more files were split, in four batches:
+  - handlers and config (#94)
+  - services and hooks (#95)
+  - components (#96)
+  - main process (#97)
+- **Tests:** every over-limit test file was split by its `describe` blocks. Each split ran the same tests before and after. A suite that was one `describe` (hosted model, `runAgent`) became several of the same name, so test names are unchanged.
+- **Splitting a class or function that is over the limit by itself:** move its self-contained parts into plain functions in a folder next to it. Examples:
+  - `ConnectorService`: `connectorClients`, `connectorSetup`, `connectorViews`
+  - `MCPService.callTool`: `services/mcp/filesystemCalls`
+  - `useLlama`: `hooks/llama/`
+  - `ChatMessage`: `chat/message/`
+  - IPC registration: `ipc/llama/`, `ipc/mcp/`
+- **Type-checking `electron/`:** the repo's `tsc` checks only `src/`. To check `electron/`, use a config that extends the root one and includes `electron/**/*`. On `main`, it reports 34 old errors, mostly in tests.
+- **Still over the limit, on purpose:**
+  - `src/handlers/mcpMessageHandler.ts` and its test, which have uncommitted work in the main checkout.
+  - `electron/gateway/GatewayServer.ts`, its test, `protocol.ts` and `src/phone/usePhoneBridge.ts`, which the phone PRs #80-#83 change.
+
+  Split these once that work lands. After that, the check can fail on any file over 300 lines.
+
+Still decided by the model's name: the Gemma 4 native-tools check in `usesNativeToolCalling` (`src/config/systemPrompts.ts`), and the prompt family of a model outside the library.
 
 ## SHIELD for Android (2026-12-09 → 12; start here for phone work)
 
@@ -32,6 +92,61 @@ Read this first: the updates below, newest first, then [SHIELD_AGENT_ARCHITECTUR
 **Releasing:** bump `package.json` (`npm version X --no-git-tag-version`) and `versionCode`/`versionName` in `android/app/build.gradle.kts`, add a CHANGELOG entry, merge the release PR, run the **Build Windows** and **Build Linux** workflows on `main`, build the APK locally, then `gh release create vX --target <merge commit> --latest` with the APK, both `.exe`, the `.blockmap`, the AppImage and both `latest*.yml`.
 
 **Known gaps:** error states for a sleeping PC, no model or a revoked token (tracker 4.3); gateway tests for auth, streaming and reconnect (2.8); Wake-on-LAN from away needs an always-on device at home (4.5); a smoothness pass at 120 Hz (4.6).
+
+## Update — 2026-11-15 → 26: hosted models, parallel Team and long runs (Linux; PRs #68, #69, merged 2026-12-11)
+
+Tested live in the real app on Linux (RTX 2070 SUPER 8 GB), with hosted models on Experiential through the user's own key in a separate test profile. The app was driven over CDP (`tmp/ui-check/exp-chat.mjs`, git-ignored; the window is started with `--remote-debugging-port` so the keyring still works, since Playwright's `electron.launch` forces the basic password store). Every test was a real run; there were no fake-gateway tests.
+
+**Stable tool calls on hosted models (#68):**
+
+- Hosted models get native tools (`tools`/`tool_choice`). Before, DeepSeek wrote DSML text and calls failed. Chat and code bursts on DeepSeek V4.1 Flash then passed 100%.
+- A 7-turn code session: 44 requests, 55 calls, only 3 refusals (correct ones, for paths outside the folder). The 128K tidying never triggered, since DeepSeek reads in pieces, so it is unit-tested only.
+- Memory (notes, recall, `search_memory`/`open_memory`) goes only to models held to zero retention, unless the user picks "Share with this model". Verified live.
+- Cost per reply and per chat comes from the gateway's `usage.cost`, with the listed price in the tooltip. Verified live.
+
+**Parallel Team (#69):** up to 4 agents at once on hosted models (local stays at 1, one server slot). A file belongs to the first agent that changes it. Agents can leave notes for each other (`add_team_note` with `to`).
+
+- DeepSeek V4.1 Flash: two coders ran together (0-10 s and 0-11 s); the turn took 27 s against 56 s one after another.
+- Coordination run: the tester sent the coder a note by run id, and all 22 tests passed. Whether the coder acted on the note is unit-tested only.
+
+**Thinking on hosted models:**
+
+- A user test got stuck because thinking used all 8,192 `max_tokens` twice. Hosted replies now get at least 32,768 (capped by the catalog), and streamed reasoning is read from `reasoning_content`/`reasoning`/`reasoning_details`.
+- The thinking picker (Default to Max) works. Instant gave 0 reasoning tokens on DeepSeek.
+- GLM 5.3 Flash ignores effort "none" (2,134 reasoning tokens) but takes "low" (22), and SHIELD now learns this per model. Live: 1,028 → 23.
+- Hosted waits show "Sending…", "Thinking · Ns" and "Working on the results", not the local stall timer. In a 52 s Extra high run there was no false "frozen" bar.
+
+**Long tasks (cloud only; local and Bonsai rules unchanged):**
+
+- **Suites** (`tmp/ui-check/suite.sh`, git-ignored): easy, bugfix (5 planted bugs), complex, server, long (a 14-item kanban spec, 90 min), cut and resume.
+- **Easy, bugfix and complex:** on DeepSeek V4.1, Gemini 3.8, Qwen3.8, GLM 5.3, MiMo v2.6 and MiniMax M3.1 (all Flash), 18 of 18 runs were correct, with no guard misfires. The longest single replies were 423 s (MiMo, 72K characters of thinking) and 301 s (GLM). They were streamed, so nothing was cut.
+- **Long suite:**
+  - DeepSeek: 173 tests in 4.7 min.
+  - Gemini: 61 tests in 9.9 min.
+  - GLM: 187 tests in 25.5 min, on a rerun. Its first run thought to the 32K limit 3 times, which is now handled with a resend at low effort.
+- **Complex and server suites** on all 6 Flash models: all passed (38-116 tests), with no safeguard fired and nothing left running.
+- **Reply cut short (`SUITE=cut`, a 700-word file at a 4,000-token limit):** DeepSeek, Gemini and GLM all reached 700 of 700 words. Some gateways drop a cut call entirely (an empty reply, with tokens spent), and SHIELD now tells this apart from thinking.
+- **Spend ask** (MCP settings, off by default): on Gemini with the limit at $0.05 it asked about every $0.05, on a task that cost $1.14 in all.
+- **Resume after a restart** ("Continue on <model>"): worked on DeepSeek.
+- **Small window churn:** at a forced 48K window the resumed run churned for 40 minutes (17 summaries, 913 calls, mostly re-reads). A "you read X n times" note changed nothing and was removed. The idle ask (60 calls without a file change) asked after 3.5 minutes instead. Finished runs peak at 22-27 calls without a change, and full-window runs never triggered it.
+- **Background jobs:** no Flash model used `background: true`. They used `nohup`/`setsid &` instead, which "Tasks running" finds (by `SHIELD_TASK_ID` in `/proc`). Live, Gemini left `server.py` running, and the UI's Stop ended it. A bug was also fixed: cloud models had never received background jobs, because `useToolPolicy` didn't pass the setting.
+- **Ask mode with delete-only prompts:** 0 prompts in the complex and server runs; only deletes asked. A venv carried over in the persistent shell, and all three models used background jobs.
+- **Real bugs found by the runs and fixed:**
+  - `write_file` failed when the parent folder was missing (4 of 6 models).
+  - A stopped turn's command result leaked into the next chat.
+  - `cmd | tail` hid a failing exit code, so the panel showed Passed.
+  - GLM went in an endless loop over resends without thinking.
+  - The lost and empty notes alternated, for 183 resends.
+- **GLM 5.3 Flash on the Experiential gateway:** replies end with finish "length" at ~50 of 32,768 tokens, and the tool call is lost (the request's `max_tokens` was checked in the log). This is on the provider's side. SHIELD re-asks once and then says the provider keeps cutting replies short. DeepSeek and Gemini are not affected, and GLM still stalls on shell-heavy tasks sometimes.
+- **Bonsai 2 27B (local):** checked after the prompt changes. It did a two-bug task in 59 s with 4 tools, followed the answer style, and Instant turns thinking off.
+
+**Unit tests:** 1,553 passing at the end of #69's work.
+
+**Harness notes:**
+
+- Kill the test window only with `tmp/ui-check/kill-window.sh`. A `pkill -f`/`grep` pattern on the same Bash line as the window's flags matches your own shell and kills it.
+- `tsc` covers `src` only; type-check `electron` with `tmp/tsconfig.electron-check.json`.
+- GitHub CI was removed (#69); run `npm run ci` locally before each commit.
 
 ## Update — 2026-11-07 → 09: growing-project test and its fixes (branch `test/growing-project`, start here)
 
@@ -177,7 +292,7 @@ A provider often has models with **no zero-retention route** (frequently the wid
 - The **composer has a model picker**, next to the Team toggle (Chat and Code). Both it and the sidebar show one shared list (`components/shell/ModelPickerMenu.tsx`).
 - A hosted model with no such route carries its own **Allow** switch; it is **remembered per model** and leaves the requirement in place for the rest of the provider.
 - An allowed model's endpoint is attached with `requireZdr: false`, so the request asks for nothing and the reply's badge says **"keeps data"**, not "zero retention". Settings › Providers shows "N models allowed without it".
-- Data: `ProviderConfig.allowNoZdr`, `ProviderStore.setAllowedModel`, IPC `providers:allow-model`; `ModelRuntime.loadRemote` skips `zdrBlock` when the model is allowed; `cloudModels.optionFor` carries `noZdrRoute` / `zdrAllowed`.
+- Data: `ProviderConfig.allowNoZdr`, `ProviderStore.setAllowedModel`, IPC `providers:allow-model`; `RemoteEngine.prepare` (was `ModelRuntime.loadRemote`) skips `zdrBlock` when the model is allowed; `cloudModels.optionFor` carries `noZdrRoute` / `zdrAllowed`.
 - The privacy-first default is unchanged (Experiential still requires it; the `custom` preset was never affected).
 
 **Not verified:** a real non-zero-retention model through the app (built, unit-tested and tried by hand in the dev build; no such model was actually run).
@@ -195,7 +310,7 @@ The user asked whether switching models mid-chat degrades output, and to confirm
 
 What was built:
 
-- Picking a **different** model in a chat that already has messages opens `components/chat/SwitchModelDialog.tsx`: **Hand off & start new session** (recommended), **Switch anyway**, Cancel. The guard (`selectModel` in `App.tsx`) covers the sidebar picker, the composer picker, the Library and the Code hint; re-selecting the current model is silent.
+- Picking a **different** model in a chat that already has messages opens `components/chat/SwitchModelDialog.tsx`: **Hand off & start new session** (recommended), **Switch anyway**, Cancel. The guard (`selectModel` in `src/app/useModelSwitch.ts`) covers the sidebar picker, the composer picker, the Library and the Code hint; re-selecting the current model is silent.
 - **The handoff** (`handlers/handoff.ts`): the parting model writes a short briefing (GOAL / DONE / DECIDED / OPEN / CAUTION) in a **throwaway agent session** that never touches the chat's history; a **mechanical** briefing (goal, files touched, failed steps, what is open) stands in if the model errors or answers with nothing. A new session then opens on the new model, same kind/folder/project, with the briefing **in the box, ready to send**.
 - **Not auto-sent, on purpose:** it would otherwise cost a generation the user did not ask for. Easy to change if wanted.
 - 9 new tests. **Not yet seen:** a live switch-and-handoff in the app.

@@ -41,6 +41,8 @@ export interface ContextPlan {
    * moves MoE experts to RAM to fit, so sizes are not a layer trade-off
    */
   placement?: "layers" | "experts";
+  /** The speculative decoding the model's profile asks for on this GPU */
+  speculative?: "ngram-mod" | "draft-mtp" | "none";
 }
 
 /** Share of VRAM a context may take when llama-server moves experts to fit */

@@ -42,7 +42,7 @@ SHIELD 2.0 is a privacy-first, local AI chatbot for Windows with tool integratio
 
 ### Code Organization & Structure
 
-- **Strict Line Limit**: No single code file should exceed 300 lines of code
+- **Strict Line Limit**: No code file may exceed 300 lines. That counts every `.ts` and `.tsx` file under `src/` and `electron/`, tests included, without blank lines; `*.d.ts` and `models.ts` are exempt. If a change would take a file past 300 lines, split the file first, in the same pull request. Never make a file that is already over the limit longer. How to split: [AGENTS.md](../AGENTS.md)
 - **Modular Architecture**: If a file approaches the line limit, refactor into smaller, focused modules
 - **Clear Separation of Concerns**: Each module should have a single, well-defined responsibility
 - **Directory Structure**: Maintain a clear, logical folder hierarchy that reflects the application architecture
@@ -212,11 +212,11 @@ SHIELD 2.0 is a privacy-first, local AI chatbot for Windows with tool integratio
 
 ## Module Refactoring Guidelines
 
-When a file approaches 300 lines:
+When a file approaches 300 lines, split it before adding to it:
 
 1. Identify logical groupings of related functions
-2. Extract to separate modules with clear interfaces
-3. Use barrel exports (index.ts) for clean imports
+2. Extract to separate modules with clear interfaces, in a folder next to the file
+3. Keep the original file as the entry point and re-export from it, so importers don't change
 4. Update documentation to reflect new structure
 5. Ensure tests still pass after refactoring
 
