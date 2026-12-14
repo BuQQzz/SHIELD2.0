@@ -120,6 +120,8 @@ export interface ModelConfig {
   name: string;
   uri: string;
   contextSize?: number;
+  /** "off": the user turned speculative decoding off for this model */
+  speculative?: "off";
   /** The user chose to load despite a low-memory warning */
   allowLowMemory?: boolean;
   /**

@@ -37,6 +37,11 @@ import type {
 } from "../src/types/electron";
 import type { PhoneAPI } from "../src/types/electron";
 import type { RuntimeProgress } from "../src/types/runtime";
+import {
+  PROFILE_UPDATE_GLOBAL,
+  type ProfileCheck,
+  type ProfileStatus,
+} from "../src/types/profiles";
 import type { RecommendedSampling } from "../src/services/modelSampling";
 import type { MemoryNote, NoteKind } from "../src/config/memoryNotes";
 
@@ -46,6 +51,7 @@ export interface ModelConfig {
   name: string;
   uri: string;
   contextSize?: number;
+  speculative?: "off";
   allowLowMemory?: boolean;
   nativeToolCalls?: boolean;
 }
@@ -734,6 +740,31 @@ const phoneAPI: PhoneAPI = {
   },
 };
 
+// The downloaded model profiles main read at startup, for src/config/models.ts
+// (electron/setup/profileStartup.ts). Read before the page's own scripts run
+const profileUpdate: unknown = ipcRenderer.sendSync("profiles:startup");
+if (profileUpdate) {
+  contextBridge.exposeInMainWorld(PROFILE_UPDATE_GLOBAL, profileUpdate);
+}
+
+const profilesAPI = {
+  status: (): Promise<{
+    success: boolean;
+    status?: ProfileStatus;
+    error?: string;
+  }> => ipcRenderer.invoke("profiles:status"),
+  check: (): Promise<{
+    success: boolean;
+    check?: ProfileCheck;
+    error?: string;
+  }> => ipcRenderer.invoke("profiles:check"),
+  apply: (): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke("profiles:apply"),
+  rollback: (): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke("profiles:rollback"),
+  restart: (): Promise<void> => ipcRenderer.invoke("profiles:restart"),
+};
+
 contextBridge.exposeInMainWorld("electronAPI", {
   settings: settingsAPI,
   settingsPersistence: settingsPersistenceAPI,
@@ -742,6 +773,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   mcp: mcpAPI,
   modelDownload: modelDownloadAPI,
   runtime: runtimeAPI,
+  profiles: profilesAPI,
   system: systemAPI,
   autoUpdate: autoUpdateAPI,
   connectors: connectorsAPI,

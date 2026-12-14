@@ -1,3 +1,5 @@
+// First: reads downloaded model profiles before anything loads the catalog
+import { PROFILE_DIR } from "./setup/profileStartup.js";
 import path from "path";
 import { app, BrowserWindow } from "electron";
 import { SettingsStorageService } from "./services/SettingsStorageService.js";
@@ -19,6 +21,7 @@ import { registerMemoryHandlers } from "./ipc/memoryHandlers.js";
 import { registerProjectHandlers } from "./ipc/projectHandlers.js";
 import { registerProviderHandlers } from "./ipc/providerHandlers.js";
 import { registerRuntimeHandlers } from "./ipc/runtimeHandlers.js";
+import { registerProfileHandlers } from "./ipc/profileHandlers.js";
 import { registerSearchHandlers } from "./ipc/searchHandlers.js";
 import { registerSettingsHandlers } from "./ipc/settingsHandlers.js";
 import { registerModelHandlers } from "./ipc/modelHandlers.js";
@@ -81,6 +84,7 @@ async function setupIpcHandlers() {
   const modelDownloadService = registerModelHandlers();
   registerSystemHandlers();
   registerRuntimeHandlers(() => mainWindow);
+  registerProfileHandlers(PROFILE_DIR);
   // Off until the user turns it on in Settings > Phone
   phoneGateway = registerGatewayHandlers(() => mainWindow);
 
