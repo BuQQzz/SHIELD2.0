@@ -13,15 +13,23 @@ import kotlinx.serialization.Serializable
  * truth: whatever it sends replaces what's here.
  *
  * Plain JSON files in the app's private storage, in the protocol's own
- * shapes: the chat list, and one file per chat opened. Tied to one pairing
- * (by a hash of its token); a different pairing starts empty.
+ * shapes: the chat list, the code session list, and one file per chat or
+ * session opened. Tied to one pairing (by a hash of its token); a different
+ * pairing starts empty. The Chat or Code view picked is kept with it, so
+ * each PC opens where it was left.
  */
 class ChatCache(private val dir: File) {
     @Serializable
     data class SavedChat(val chat: ChatSummary, val messages: List<Message>)
 
     @Serializable
-    private data class SavedList(val owner: String, val chats: List<ChatSummary>)
+    private data class SavedList(
+        val owner: String,
+        val chats: List<ChatSummary>,
+        // Both new with Code: files from before have neither
+        val sessions: List<ChatSummary> = emptyList(),
+        val code: Boolean = false,
+    )
 
     private var owner: String? = null
 
@@ -36,15 +44,30 @@ class ChatCache(private val dir: File) {
     }
 
     @Synchronized
-    fun chats(): List<ChatSummary> = readList()?.takeIf { it.owner == owner }?.chats.orEmpty()
+    fun chats(): List<ChatSummary> = mine()?.chats.orEmpty()
+
+    @Synchronized
+    fun sessions(): List<ChatSummary> = mine()?.sessions.orEmpty()
+
+    /** The Code view was the one open */
+    @Synchronized
+    fun codeView(): Boolean = mine()?.code ?: false
+
+    @Synchronized
+    fun saveCodeView(on: Boolean) {
+        edit { it.copy(code = on) }
+    }
 
     /** The PC's newest chats; chats no longer listed lose their saved messages */
     @Synchronized
     fun saveChats(chats: List<ChatSummary>) {
-        val key = owner ?: return
-        write(listFile, ProtocolJson.encodeToString(SavedList.serializer(), SavedList(key, chats.take(MAX_CHATS))))
-        val keep = chats.take(MAX_CHATS).map { fileName(it.id) }.toSet()
-        chatDir.listFiles()?.forEach { if (it.name !in keep) it.delete() }
+        edit { it.copy(chats = chats.take(MAX_CHATS)) }?.let(::dropUnlisted)
+    }
+
+    /** The PC's newest code sessions, as [saveChats] */
+    @Synchronized
+    fun saveSessions(sessions: List<ChatSummary>) {
+        edit { it.copy(sessions = sessions.take(MAX_CHATS)) }?.let(::dropUnlisted)
     }
 
     @Synchronized
@@ -58,19 +81,21 @@ class ChatCache(private val dir: File) {
     /** Saves a chat and puts it first in the list, as the PC would */
     @Synchronized
     fun saveChat(chat: ChatSummary, messages: List<Message>) {
-        val key = owner ?: return
+        if (owner == null) return
         chatDir.mkdirs()
         write(File(chatDir, fileName(chat.id)), ProtocolJson.encodeToString(SavedChat.serializer(), SavedChat(chat, messages)))
-        val list = chats()
-        val known = list.firstOrNull { it.id == chat.id }
-        // A summary from a chat frame has no preview of its own; keep the list's
-        val merged = chat.copy(preview = chat.preview ?: known?.preview, pinned = chat.pinned ?: known?.pinned)
-        val next = if (known == null || known.updatedAt != merged.updatedAt) {
-            listOf(merged) + list.filterNot { it.id == chat.id }
-        } else {
-            list.map { if (it.id == chat.id) merged else it }
+        edit { saved ->
+            val list = if (chat.isCode) saved.sessions else saved.chats
+            val known = list.firstOrNull { it.id == chat.id }
+            // A summary from a chat frame has no preview of its own; keep the list's
+            val merged = chat.copy(preview = chat.preview ?: known?.preview, pinned = chat.pinned ?: known?.pinned)
+            val next = if (known == null || known.updatedAt != merged.updatedAt) {
+                listOf(merged) + list.filterNot { it.id == chat.id }
+            } else {
+                list.map { if (it.id == chat.id) merged else it }
+            }.take(MAX_CHATS)
+            if (chat.isCode) saved.copy(sessions = next) else saved.copy(chats = next)
         }
-        write(listFile, ProtocolJson.encodeToString(SavedList.serializer(), SavedList(key, next.take(MAX_CHATS))))
     }
 
     @Synchronized
@@ -87,6 +112,22 @@ class ChatCache(private val dir: File) {
 
     private val listFile get() = File(dir, "chats.json")
     private val chatDir get() = File(dir, "chat")
+
+    private fun mine(): SavedList? = readList()?.takeIf { it.owner == owner }
+
+    /** Changes the saved lists of this pairing; null without one */
+    private fun edit(change: (SavedList) -> SavedList): SavedList? {
+        val key = owner ?: return null
+        val next = change(mine() ?: SavedList(key, emptyList()))
+        write(listFile, ProtocolJson.encodeToString(SavedList.serializer(), next))
+        return next
+    }
+
+    /** Saved messages of chats and sessions in neither list */
+    private fun dropUnlisted(saved: SavedList) {
+        val keep = (saved.chats + saved.sessions).map { fileName(it.id) }.toSet()
+        chatDir.listFiles()?.forEach { if (it.name !in keep) it.delete() }
+    }
 
     private fun readList(): SavedList? =
         if (!listFile.exists()) null

@@ -3,6 +3,8 @@ package dev.shield.android.chat
 import dev.shield.android.protocol.PermissionMode
 import dev.shield.android.protocol.ApprovalKind
 import dev.shield.android.protocol.Chat
+import dev.shield.android.protocol.ChatKind
+import dev.shield.android.protocol.Plan
 import dev.shield.android.protocol.ErrorCode
 import dev.shield.android.protocol.ErrorFrame
 import dev.shield.android.protocol.Frame
@@ -59,10 +61,18 @@ data class ChatState(
      * new chat not yet changed, or one from before per-chat modes)
      */
     val mode: PermissionMode? = null,
+    /** Null is a chat */
+    val kind: ChatKind? = null,
+    /** A code session's folder on the PC; a new one's is where its first message starts it */
+    val folder: String? = null,
+    val projectId: String? = null,
+    /** A code session's checklist, from the PC */
+    val plan: Plan? = null,
     /** Which chat view this is: new for a new or opened chat, kept by everything else */
     val page: Long = nextPage(),
 ) {
     val busy: Boolean get() = pendingSend != null || turnId != null
+    val isCode: Boolean get() = kind == ChatKind.Code
 
     /** The user sent [text]: shown at once, with a reply placeholder */
     fun sent(requestId: String, localId: String, text: String): ChatState = copy(
@@ -79,6 +89,11 @@ data class ChatState(
      * chat once the reply ended (2026-12-11).
      */
     fun startNew(): ChatState = if (busy) copy(notice = NEW_CHAT_WHILE_BUSY) else ChatState()
+
+    /** A new code session in [folder] (or the project's folder), started by its first message */
+    fun startSession(folder: String?, projectId: String?): ChatState =
+        if (busy) copy(notice = NEW_CHAT_WHILE_BUSY)
+        else ChatState(kind = ChatKind.Code, folder = folder, projectId = projectId)
 
     /**
      * Back online after a drop. [activeTurn] is the turn the PC is still
@@ -103,6 +118,11 @@ data class ChatState(
             title = frame.chat.title,
             messages = withRunningTurn(frame.messages.map { it.toUi() }),
             mode = frame.chat.permissionMode ?: mode,
+            kind = frame.chat.kind,
+            folder = frame.chat.folder ?: folder,
+            projectId = frame.chat.projectId ?: projectId,
+            // A saved copy from the phone has no plan: keep the one shown
+            plan = frame.plan ?: plan.takeIf { frame.requestId.isEmpty() },
             loading = false,
         ) else this
         is TurnStarted -> if (frame.requestId == pendingSend) copy(

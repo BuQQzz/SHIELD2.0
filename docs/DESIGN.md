@@ -81,6 +81,15 @@ Motion is a hard requirement: fluid, physical, and with no dropped frames at 120
 
 The app's `MotionScheme` maps Material's default, fast and slow specs onto these, so stock M3 Expressive components move the same way as custom ones. Use shape morphs, predictive back and shared elements where Material offers them.
 
+### Code on the phone
+
+Code mode runs SHIELD Code sessions on the PC from the phone. The phone stays a thin client: the session, its folder, file tools, approvals and plan all live on the desktop.
+
+- **Chat / Code switch**: a segmented button at the top of the drawer, shown only when the PC says it supports Code (`welcome.pc.code`). The choice is kept per PC.
+- **Code drawer**: New session at the top, then sessions grouped by project, newest first, each with its folder name. With Share chats off on the PC, only sessions started from the phone are listed, and an empty list says so.
+- **New session sheet**: your projects, recent session folders, then "Browse the PC…". The folder browser shows folder names only (never files), with the path, Up and "Use this folder". A folder outside every project becomes a new project on the desktop.
+- **In a session**: a folder chip under the model title, a "What should SHIELD build?" greeting with the full path, the composer hint "Ask SHIELD to work here", and a collapsible read-only Plan card above the approval card. Tool steps, approvals and Stop are the same as in Chat. Editing the plan and Team stay on the desktop.
+
 ## Checking a change
 
 - Look at it in both themes.
