@@ -18,6 +18,14 @@ import { ledgerEntries } from "../../../src/handlers/workLedger.js";
 import type { Message } from "../../../src/types/conversation.js";
 import { planLines, type Plan } from "../../../src/config/plan.js";
 
+export { ftsQuery, matchedTerms, queryTerms } from "./memoryQuery.js";
+export {
+  formatSearchResults,
+  hitLine,
+  notDoneWarning,
+} from "./searchResults.js";
+export type { MemoryHit } from "./searchResults.js";
+
 export interface MemoryMessage {
   role: "user" | "assistant";
   content: string;
@@ -232,141 +240,4 @@ export function recordLinesFor(lines: string[], text: string): string[] {
   return lines.filter((line) =>
     fileNames(line.replace(/`[^`]*`/g, "")).some((name) => mentioned.has(name))
   );
-}
-
-/** Words that say nothing about what to find */
-const STOPWORDS = new Set(
-  (
-    "a an and are as at be been being but by can could did do does done for from had has have how i if in into is it its " +
-    "just let lets me my no not of on or our please so some than that the their them then there these they this those to " +
-    "too up us was we were what when where which who why will with would you your yes ok okay thanks also again any all " +
-    "about more most other only very should shall may might must get got make made use using used one two now here out"
-  ).split(" ")
-);
-
-/**
- * The words to search for, split the way the index splits text
- * ("set-radio.ps1" is "set", "radio", "ps1"): lower-case, no stopwords.
- */
-export function queryTerms(text: string, max = 12): string[] {
-  const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-  const terms: string[] = [];
-  for (const word of words) {
-    if (word.length < 2 || STOPWORDS.has(word) || terms.includes(word)) {
-      continue;
-    }
-    terms.push(word);
-    if (terms.length === max) break;
-  }
-  return terms;
-}
-
-/** An FTS5 query matching any of the terms */
-export function ftsQuery(terms: string[]): string {
-  return terms.map((term) => `"${term.replace(/"/g, '""')}"`).join(" OR ");
-}
-
-/** A rough stem, so "fixed" finds "fixes" when counting matched terms */
-function stem(word: string): string {
-  return word.replace(/(ies|ing|ed|es|s|ly)$/, "") || word;
-}
-
-/** How many of the terms the text contains */
-export function matchedTerms(text: string, terms: string[]): number {
-  const lowered = text.toLowerCase();
-  return terms.filter((term) => lowered.includes(stem(term))).length;
-}
-
-export interface MemoryHit {
-  id: string;
-  conversationId: string;
-  messageIndex: number;
-  role: MemoryEntry["role"];
-  tool?: string;
-  title: string;
-  kind: "chat" | "code";
-  folder?: string;
-  projectId?: string;
-  createdAt: number;
-  snippet: string;
-  /** BM25: lower is better */
-  score: number;
-  /** Search terms the entry contains */
-  matched: number;
-}
-
-const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-const folderName = (folder?: string) =>
-  folder
-    ? (folder
-        .replace(/[\\/]+$/, "")
-        .split(/[\\/]/)
-        .pop() ?? folder)
-    : "";
-
-function who(hit: MemoryHit): string {
-  if (hit.role === "user") return "the user wrote";
-  if (hit.role === "assistant") return "the reply";
-  if (hit.role === "record") return "SHIELD's record of what was done";
-  if (hit.role === "plan") return "the session's plan";
-  return `${hit.tool ?? "tool"} result`;
-}
-
-/** At most this many not-done items named per conversation */
-const MAX_NOT_DONE = 3;
-
-/**
- * A warning under matches from sessions whose record shows changes that
- * were not made: a reply found in memory may describe exactly those.
- */
-export function notDoneWarning(
-  hits: { conversationId: string; title: string }[],
-  notDone: Map<string, string[]>
-): string[] {
-  const seen = new Set<string>();
-  const lines: string[] = [];
-  for (const hit of hits) {
-    const items = notDone.get(hit.conversationId);
-    if (!items?.length || seen.has(hit.conversationId)) continue;
-    seen.add(hit.conversationId);
-    const more =
-      items.length > MAX_NOT_DONE
-        ? ` (and ${items.length - MAX_NOT_DONE} more)`
-        : "";
-    lines.push(
-      `- In "${hit.title}", SHIELD's record shows these were NOT done: ${items.slice(0, MAX_NOT_DONE).join("; ")}${more}`
-    );
-  }
-  return lines.length
-    ? [
-        "",
-        "Careful - a reply above may describe a change that never happened:",
-        ...lines,
-      ]
-    : [];
-}
-
-/** One line per match: where it is from, and the words around the match */
-export function hitLine(hit: MemoryHit): string {
-  const place = hit.kind === "code" ? "code session" : "chat";
-  const folder = folderName(hit.folder);
-  const snippet = hit.snippet.replace(/\s+/g, " ").trim();
-  return `[${hit.id}] ${date(hit.createdAt)} · ${place} "${hit.title}"${folder ? ` (${folder})` : ""} · ${who(hit)}: ${snippet}`;
-}
-
-export function formatSearchResults(
-  query: string,
-  hits: MemoryHit[],
-  notDone: Map<string, string[]> = new Map()
-): string {
-  if (hits.length === 0) {
-    return `Nothing in memory matches "${query}". Try other words - a file name, an error, what the user called it.`;
-  }
-  return [
-    `Memory matches for "${query}", best first:`,
-    ...hits.map((hit, i) => `${i + 1}. ${hitLine(hit)}`),
-    ...notDoneWarning(hits, notDone),
-    "",
-    "To read one in full, call open_memory with its id.",
-  ].join("\n");
 }
