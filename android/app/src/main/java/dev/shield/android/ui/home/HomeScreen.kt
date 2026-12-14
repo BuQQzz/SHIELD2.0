@@ -10,7 +10,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import dev.shield.android.protocol.PermissionMode
 import dev.shield.android.ui.settings.SettingsScreen
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInHorizontally
@@ -87,7 +86,6 @@ import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -95,7 +93,6 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
@@ -128,6 +125,11 @@ import dev.shield.android.ui.brand.ShieldMark
 import dev.shield.android.data.ConnState
 import dev.shield.android.ui.chat.ApprovalCard
 import dev.shield.android.ui.chat.MessageRow
+import dev.shield.android.ui.code.DrawerContent
+import dev.shield.android.ui.code.FolderChip
+import dev.shield.android.ui.code.NewSessionSheet
+import dev.shield.android.ui.code.PlanCard
+import dev.shield.android.ui.code.folderName
 import dev.shield.android.ui.theme.LocalShieldColors
 import dev.shield.android.ui.theme.lifted
 import kotlinx.coroutines.launch
@@ -147,6 +149,12 @@ fun HomeScreen(vm: ShieldViewModel) {
     val pairing by vm.pairing.collectAsState()
     val settings by vm.settings.collectAsState()
     val invite by vm.invite.collectAsState()
+    val sessions by vm.sessions.collectAsState()
+    val codeSupported by vm.codeSupported.collectAsState()
+    val codeView by vm.codeView.collectAsState()
+    val projects by vm.projects.collectAsState()
+    val folders by vm.folders.collectAsState()
+    var newSessionOpen by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     // A retry under way keeps the can't-reach card and its reason up
     var lastOffline by remember { mutableStateOf<ConnState.Offline?>(null) }
@@ -165,8 +173,21 @@ fun HomeScreen(vm: ShieldViewModel) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(drawer.currentValue) {
-        if (drawer.currentValue == DrawerValue.Open) vm.refreshChats()
+    LaunchedEffect(drawer.currentValue, codeView) {
+        if (drawer.currentValue == DrawerValue.Open) {
+            vm.refreshChats()
+            // Project names head the session groups
+            if (codeView) vm.listProjects()
+        }
+    }
+    // New in Code view is a new session, which needs a folder first
+    val startNew = {
+        if (codeSupported && codeView) {
+            vm.listProjects()
+            newSessionOpen = true
+        } else {
+            vm.newChat()
+        }
     }
     val springs = rememberKeyboardSprings()
     val context = LocalContext.current
@@ -185,35 +206,26 @@ fun HomeScreen(vm: ShieldViewModel) {
         drawerState = drawer,
         drawerContent = {
             ModalDrawerSheet {
-                Text(
-                    "Chats",
-                    Modifier.padding(start = 28.dp, top = 20.dp, bottom = 8.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.onSurfaceVariant,
-                )
-                LazyColumn(Modifier.weight(1f)) {
-                    items(chats, key = { it.id }) { c ->
-                        NavigationDrawerItem(
-                            label = { Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            selected = c.id == chat.chatId,
-                            onClick = {
-                                vm.openChat(c.id)
-                                scope.launch { drawer.close() }
-                            },
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                        )
-                    }
-                }
-                HorizontalDivider()
-                NavigationDrawerItem(
-                    label = { Text("Settings") },
-                    icon = { Icon(Icons.Rounded.Settings, null) },
-                    selected = false,
-                    onClick = {
+                DrawerContent(
+                    codeSupported = codeSupported,
+                    codeView = codeView,
+                    onCodeView = vm::setCodeView,
+                    chats = chats,
+                    sessions = sessions,
+                    projects = projects.items,
+                    openId = chat.chatId,
+                    onOpen = {
+                        vm.openChat(it)
+                        scope.launch { drawer.close() }
+                    },
+                    onNewSession = {
+                        vm.listProjects()
+                        newSessionOpen = true
+                    },
+                    onSettings = {
                         settingsOpen = true
                         scope.launch { drawer.close() }
                     },
-                    modifier = Modifier.padding(12.dp),
                 )
             }
         },
@@ -237,9 +249,13 @@ fun HomeScreen(vm: ShieldViewModel) {
                         onMenu = { scope.launch { drawer.open() } },
                         hosts = { HostPicker(conn, pairing, onRetry = vm::reconnect) },
                         newChat = !chat.busy,
-                        onNewChat = vm::newChat,
+                        onNewChat = startNew,
                         springs = springs,
                     )
+                    // Where the session works, under the model
+                    if (chat.isCode) chat.folder?.let {
+                        FolderChip(it, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp))
+                    }
                     // The greeting gives way to the conversation, and one chat to
                     // another, as a page turn. Keyed on the chat view, which only
                     // changes when a chat is started or opened (not when it's reread).
@@ -256,9 +272,20 @@ fun HomeScreen(vm: ShieldViewModel) {
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Greeting()
-                            Spacer(Modifier.height(32.dp))
-                            Suggestions(onPick = { draft = it })
+                            if (chat.isCode) {
+                                Greeting("What should SHIELD build?")
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    chat.folder?.let { "Working in $it" } ?: "Working in the project's folder",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                            } else {
+                                Greeting()
+                                Spacer(Modifier.height(32.dp))
+                                Suggestions(onPick = { draft = it })
+                            }
                         }
                     } else {
                         val list = rememberLazyListState()
@@ -298,6 +325,8 @@ fun HomeScreen(vm: ShieldViewModel) {
                         }
                     }
                     }
+                    // The session's plan, folded to one line until opened
+                    chat.plan?.takeIf { chat.isCode && it.steps.isNotEmpty() }?.let { PlanCard(it) }
                     // Rises in like a dialog pane; the last one stays drawn while it sinks away
                     var lastApproval by remember { mutableStateOf(chat.approval) }
                     if (chat.approval != null) lastApproval = chat.approval
@@ -331,8 +360,11 @@ fun HomeScreen(vm: ShieldViewModel) {
                             draft = ""
                         },
                         onStop = vm::stop,
-                        onNewChat = vm::newChat,
+                        onNewChat = startNew,
                         springs = springs,
+                        placeholder = if (chat.isCode) {
+                            "Ask SHIELD to work in " + (chat.folder?.let(::folderName) ?: "this project")
+                        } else "Ask SHIELD",
                         mode =chat.mode ?: settings.values?.permissionMode,
                         modeEnabled = conn is ConnState.Connected && settings.values != null,
                         onMode = vm::setChatMode,
@@ -361,6 +393,25 @@ fun HomeScreen(vm: ShieldViewModel) {
             onBack = {
                 vm.closeInvite()
                 settingsOpen = false
+            },
+        )
+    }
+    if (newSessionOpen) {
+        NewSessionSheet(
+            projects = projects,
+            sessions = sessions,
+            folders = folders,
+            onPick = { folder, projectId ->
+                vm.newSession(folder, projectId)
+                vm.closeFolders()
+                newSessionOpen = false
+                scope.launch { drawer.close() }
+            },
+            onBrowse = vm::browseFolders,
+            onCloseBrowser = vm::closeFolders,
+            onClose = {
+                vm.closeFolders()
+                newSessionOpen = false
             },
         )
     }
@@ -422,7 +473,7 @@ private fun TopBar(
 }
 
 @Composable
-private fun Greeting() {
+private fun Greeting(title: String = "What should SHIELD do?") {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     AnimatedVisibility(
@@ -433,7 +484,7 @@ private fun Greeting() {
             ShieldMark(Modifier.size(44.dp))
             Spacer(Modifier.height(16.dp))
             Text(
-                "What should SHIELD do?",
+                title,
                 style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -539,6 +590,7 @@ private fun Composer(
     mode: PermissionMode?,
     modeEnabled: Boolean,
     onMode: (PermissionMode) -> Unit,
+    placeholder: String,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
@@ -662,7 +714,9 @@ private fun Composer(
                     maxLines = 6,
                     decorationBox = { field ->
                         Box(contentAlignment = Alignment.CenterStart) {
-                            if (text.isEmpty()) Text("Ask SHIELD", style = type, color = scheme.onSurfaceVariant)
+                            if (text.isEmpty()) {
+                                Text(placeholder, style = type, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             field()
                         }
                     },
