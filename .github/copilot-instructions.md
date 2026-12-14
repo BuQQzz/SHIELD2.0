@@ -42,7 +42,7 @@ SHIELD 2.0 is a privacy-first, local AI chatbot for Windows with tool integratio
 
 ### Code Organization & Structure
 
-- **Strict Line Limit**: No code file may exceed 300 lines. That counts every `.ts` and `.tsx` file under `src/` and `electron/`, tests included, without blank lines; `*.d.ts` and `models.ts` are exempt. If a change would take a file past 300 lines, split the file first, in the same pull request. Never make a file that is already over the limit longer. How to split: [AGENTS.md](../AGENTS.md)
+- **Strict Line Limit**: No code file may exceed 300 lines. That counts every `.ts` and `.tsx` file under `src/` and `electron/`, tests included, without blank lines; `*.d.ts` and `models.ts` are exempt. If a change would take a file past 300 lines, split the file first, in the same pull request. The CI's File Size Analysis check fails any pull request with a code file over the limit. How to split: [AGENTS.md](../AGENTS.md)
 - **Modular Architecture**: If a file approaches the line limit, refactor into smaller, focused modules
 - **Clear Separation of Concerns**: Each module should have a single, well-defined responsibility
 - **Directory Structure**: Maintain a clear, logical folder hierarchy that reflects the application architecture

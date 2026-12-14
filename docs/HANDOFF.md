@@ -1,6 +1,6 @@
 # SHIELD — Session Handoff
 
-**Last session:** 2026-12-13 → 14 (Windows): Code mode on the phone, PRs #80 to #83, and model profiles with the 300-line splits, PRs #85 to #99; see the first two updates. Before that, 2026-12-09 → 12: SHIELD for Android, released in v0.5.0 to v0.5.2; see the Android section. Before that, 2026-11-07 → 09 on Linux (`test/growing-project`, stacked on `feat/agent-native-tools` → `feat/qwen38-native-history` → PR #56): the design thread with Astra, native tools for team agents, and a 20-step growing-project test with fixes, see the first update. Before that, 2026-11-04 → 06 (`fix/qwen38-8gb`, `feat/qwen38-native-history`): Qwen3.8 27B on the 8 GB card and native tool history. Before that, 2026-11-03 on Windows (`main`): a declutter pass. PR #49 removed unused files and packages; the docs pass moved finished plans, research and old feature write-ups to [archive/](./archive/). Before that, 2026-10-30 → 11-02 (PRs #47, #48), 2026-10-30 (PR #46), 2026-10-27 → 30 on Linux and 2026-10-26 → 29 on Windows.
+**Last session:** 2026-12-13 → 14 (Windows): Code mode on the phone, PRs #80 to #83, and model profiles with the 300-line splits, PRs #85 to #100; see the first two updates. Before that, 2026-12-09 → 12: SHIELD for Android, released in v0.5.0 to v0.5.2; see the Android section. Before that, 2026-11-07 → 09 on Linux (`test/growing-project`, stacked on `feat/agent-native-tools` → `feat/qwen38-native-history` → PR #56): the design thread with Astra, native tools for team agents, and a 20-step growing-project test with fixes, see the first update. Before that, 2026-11-04 → 06 (`fix/qwen38-8gb`, `feat/qwen38-native-history`): Qwen3.8 27B on the 8 GB card and native tool history. Before that, 2026-11-03 on Windows (`main`): a declutter pass. PR #49 removed unused files and packages; the docs pass moved finished plans, research and old feature write-ups to [archive/](./archive/). Before that, 2026-10-30 → 11-02 (PRs #47, #48), 2026-10-30 (PR #46), 2026-10-27 → 30 on Linux and 2026-10-26 → 29 on Windows.
 **Branches (2026-11-03):** `main` is the only long-lived branch.
 **Tests:** 1394 passing, 7 skipped (2026-11-09); run `npx vitest run`, `npx tsc --noEmit`. `prettier --check` flags `src/components/ui/button.tsx` and `scripts/bench/mcp.ts`, already unformatted: do not run `prettier --write` over whole folders.
 
@@ -84,7 +84,7 @@ The 300-line rule is now in `AGENTS.md` and `CLAUDE.md` at the root as well as t
 
 **The rest split too (2026-12-14, PRs #93-#98).**
 
-- **CI:** File Size Analysis now fails a PR that adds a file over 300 lines or makes an over-limit file longer (#93).
+- **CI:** File Size Analysis fails any PR with a code file over 300 lines. #93 first failed only PRs that added an over-limit file or made one longer; #100 made it strict once nothing was over.
 - **Code:** 23 more files were split, in four batches:
   - handlers and config (#94)
   - services and hooks (#95)
@@ -98,11 +98,19 @@ The 300-line rule is now in `AGENTS.md` and `CLAUDE.md` at the root as well as t
   - `ChatMessage`: `chat/message/`
   - IPC registration: `ipc/llama/`, `ipc/mcp/`
 - **Type-checking `electron/`:** the repo's `tsc` checks only `src/`. To check `electron/`, use a config that extends the root one and includes `electron/**/*`. On `main`, it reports 34 old errors, mostly in tests.
-- **Still over the limit, on purpose:**
-  - `src/handlers/mcpMessageHandler.ts` and its test, which have uncommitted work in the main checkout.
-  - `electron/gateway/GatewayServer.ts`, its test, `protocol.ts` and `src/phone/usePhoneBridge.ts`, which the phone PRs #80-#83 change.
+- **The last six, split once their other work landed:**
+  - **`mcpMessageHandler` and its test (#99):** together with the empty-diff edit fix that had been uncommitted in the main checkout. The turn's counters are one `TurnState`, and the loop's parts are in `src/handlers/toolLoop/`.
+  - **The gateway and the phone bridge (#80):** split on the phone PR's own branch.
+    - `GatewayServer`: `electron/gateway/server/`, given the server's helpers through a `ServerContext`.
+    - `protocol.ts`: re-exports the frames each side sends, from `electron/gateway/frames/`.
+    - `gatewayHandlers`: `electron/ipc/gateway/`.
+    - `usePhoneBridge`: `src/phone/bridge/`.
+  - **Checked in the app:** a probe paired a test phone over `ws://127.0.0.1:8765/v0` and sent:
+    - hello, ping, the chat list, projects, folders;
+    - a bad chat id and an unknown frame;
+    - a chat turn, and a second message during it, which got "busy".
 
-  Split these once that work lands. After that, the check can fail on any file over 300 lines.
+    The test phone was revoked afterwards.
 
 Still decided by the model's name: the Gemma 4 native-tools check in `usesNativeToolCalling` (`src/config/systemPrompts.ts`), and the prompt family of a model outside the library.
 

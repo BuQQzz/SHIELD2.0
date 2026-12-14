@@ -9,7 +9,7 @@ No code file may be longer than 300 lines.
 - **What counts:** every `.ts` and `.tsx` file under `src/` and `electron/`, tests included. Blank lines don't count; comments do. `grep -c . path/to/file.ts` gives the count the CI uses.
 - **Exempt:** type declarations (`*.d.ts`) and the model catalog (`models.ts`).
 - **Before you add to a file, check its length.** If your change would take it past 300 lines, split the file first, in the same pull request.
-- **Never make a file that is already over the limit longer.** Move code out of it instead. The CI's File Size Analysis check fails a pull request that adds a file over the limit or makes one longer, and lists every file over the limit in a comment.
+- **The CI enforces it.** Every file is under the limit. The File Size Analysis check fails a pull request while any code file is over it, and lists those files in a comment.
 - **How to split:**
   - Move related functions into a folder named for what they do, next to the file. For example, `src/handlers/send/` holds the parts of `messageHandler.ts`.
   - Keep the original file as the entry point. It re-exports what other files import from it, so their imports don't change.
