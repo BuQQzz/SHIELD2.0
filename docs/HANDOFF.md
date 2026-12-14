@@ -44,6 +44,28 @@ The work comes in phases, one PR each:
 
 The 300-line rule is now in `AGENTS.md` and `CLAUDE.md` at the root as well as the Copilot instructions, with how the CI counts and how to split.
 
+**The rest split too (2026-12-14, PRs #93-#98).**
+
+- **CI:** File Size Analysis now fails a PR that adds a file over 300 lines or makes an over-limit file longer (#93).
+- **Code:** 23 more files were split, in four batches:
+  - handlers and config (#94)
+  - services and hooks (#95)
+  - components (#96)
+  - main process (#97)
+- **Tests:** every over-limit test file was split by its `describe` blocks. Each split ran the same tests before and after. A suite that was one `describe` (hosted model, `runAgent`) became several of the same name, so test names are unchanged.
+- **Splitting a class or function that is over the limit by itself:** move its self-contained parts into plain functions in a folder next to it. Examples:
+  - `ConnectorService`: `connectorClients`, `connectorSetup`, `connectorViews`
+  - `MCPService.callTool`: `services/mcp/filesystemCalls`
+  - `useLlama`: `hooks/llama/`
+  - `ChatMessage`: `chat/message/`
+  - IPC registration: `ipc/llama/`, `ipc/mcp/`
+- **Type-checking `electron/`:** the repo's `tsc` checks only `src/`. To check `electron/`, use a config that extends the root one and includes `electron/**/*`. On `main`, it reports 34 old errors, mostly in tests.
+- **Still over the limit, on purpose:**
+  - `src/handlers/mcpMessageHandler.ts` and its test, which have uncommitted work in the main checkout.
+  - `electron/gateway/GatewayServer.ts`, its test, `protocol.ts` and `src/phone/usePhoneBridge.ts`, which the phone PRs #80-#83 change.
+
+  Split these once that work lands. After that, the check can fail on any file over 300 lines.
+
 Still decided by the model's name: the Gemma 4 native-tools check in `usesNativeToolCalling` (`src/config/systemPrompts.ts`), and the prompt family of a model outside the library.
 
 ## SHIELD for Android (2026-12-09 → 12; start here for phone work)
