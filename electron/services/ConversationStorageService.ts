@@ -24,6 +24,8 @@ interface Conversation {
   origin?: "phone";
   /** This conversation's tool approval mode (unset: the default in Settings) */
   permissionMode?: "ask" | "auto" | "plan" | "readonly";
+  /** A code session's checklist (src/config/plan.ts); kept as saved */
+  plan?: unknown;
 }
 
 interface ConversationMetadata {

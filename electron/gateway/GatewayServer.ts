@@ -16,90 +16,33 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import schema from "../../protocol/schema/v0.json";
 import type {
-  ChatGet,
-  ChatsList,
   ErrorCode,
   Frame,
-  ModelState,
   PcFrame,
-  PermissionMode,
   PhoneFrame,
   SettingsValues,
 } from "./protocol";
-import { PROTOCOL_VERSION } from "./protocol";
 import { isAllowedRemote } from "./network";
-import type { PairedDevice, PairingStore } from "./pairing";
+import {
+  HEARTBEAT_MS,
+  HELLO_TIMEOUT_MS,
+  MAX_FRAME_BYTES,
+  MISSED_PONGS_ALLOWED,
+  type Client,
+  type GatewayHost,
+  type GatewayStatus,
+  type RendererState,
+  type ServerContext,
+} from "./server/serverTypes";
+import { catchUpFrames, trackLiveTurn, type LiveTurn } from "./server/liveTurn";
+import { answerAuth, answerHello, answerInvalid } from "./server/handshake";
+import { routeFrame } from "./server/routeFrame";
 
-interface LiveTurn {
-  turnId: string;
-  text: string;
-  tools: Map<string, Extract<PcFrame, { type: "turn.tool" }>>;
-  /** The approval waiting for an answer, if any */
-  approval?: Extract<PcFrame, { type: "turn.approval" }>;
-  /** Approvals answered during this turn, so a phone that missed it can close its card */
-  closed: Extract<PcFrame, { type: "turn.approval.closed" }>[];
-}
-
-const newLive = (turnId: string): LiveTurn => ({
-  turnId,
-  text: "",
-  tools: new Map(),
-  closed: [],
-});
-
-const HELLO_TIMEOUT_MS = 5_000;
-const HEARTBEAT_MS = 20_000;
-const MISSED_PONGS_ALLOWED = 3;
-const MAX_FRAME_BYTES = 512 * 1024;
-
-/** Frames the renderer handles; the rest are answered here */
-const RENDERER_TYPES = new Set<PhoneFrame["type"]>([
-  "chat.send",
-  "turn.stop",
-  "approval.answer",
-  "model.list",
-  "model.load",
-  "chat.mode.set",
-]);
-
-export interface RendererState {
-  model: ModelState;
-  permissionMode?: PermissionMode;
-  activeTurn?: { chatId: string; turnId: string };
-}
-
-export interface GatewayHost {
-  store: PairingStore;
-  pcName: string;
-  appVersion: string;
-  wakeMacs: () => string[];
-  /** This PC's addresses now, best first, sent in welcome */
-  addresses?: () => { lan: string[]; tailscale: string[] };
-  /** Hands a frame to the renderer; false when no window is open */
-  toRenderer: (frame: PhoneFrame, connectionId: string) => boolean;
-  listChats: (req: ChatsList, syncChats: boolean) => Promise<PcFrame>;
-  getChat: (req: ChatGet) => Promise<PcFrame>;
-  /** A one-time pairing link and QR code, for a paired phone to show another device */
-  createInvite?: () => Promise<
-    { uri: string; qr: string; expiresAt: number } | { error: string }
-  >;
-  log?: (message: string) => void;
-}
-
-interface Client {
-  id: string;
-  socket: WebSocket;
-  device?: PairedDevice;
-  missedPongs: number;
-  remote: string;
-}
-
-export interface GatewayStatus {
-  running: boolean;
-  port: number;
-  error?: string;
-  connected: { deviceId: string; name: string; remote: string }[];
-}
+export type {
+  GatewayHost,
+  GatewayStatus,
+  RendererState,
+} from "./server/serverTypes";
 
 export class GatewayServer {
   private http?: http.Server;
@@ -115,6 +58,7 @@ export class GatewayServer {
    */
   private live?: LiveTurn;
   private readonly validate;
+  private readonly ctx: ServerContext;
 
   constructor(private readonly host: GatewayHost) {
     const ajv = new Ajv2020({
@@ -124,6 +68,17 @@ export class GatewayServer {
     });
     addFormats(ajv);
     this.validate = ajv.compile(schema);
+    this.ctx = {
+      host,
+      state: () => this.state,
+      sendTo: (client, frame) => this.sendTo(client, frame),
+      fail: (client, code, message, requestId) =>
+        this.fail(client, code, message, requestId),
+      broadcast: (frame, exceptId) => this.broadcast(frame, exceptId),
+      settings: (syncChats) => this.settings(syncChats),
+      catchUp: (client) => this.catchUp(client),
+      log: (message) => this.log(message),
+    };
   }
 
   private log(message: string): void {
@@ -251,145 +206,26 @@ export class GatewayServer {
     } catch {
       return this.fail(client, "bad_request", "That wasn't valid JSON.");
     }
-    if (!this.validate(frame)) {
-      const requestId = (frame as { requestId?: unknown })?.requestId;
-      const t = (frame as { type?: unknown })?.type;
-      if (
-        t === "hello" &&
-        (frame as { protocol?: unknown }).protocol !== PROTOCOL_VERSION
-      ) {
-        this.fail(
-          client,
-          "unsupported_protocol",
-          "Update SHIELD on the phone or the desktop: their versions don't match."
-        );
-        return void client.socket.close(4002, "unsupported protocol");
-      }
-      return this.fail(
-        client,
-        "bad_request",
-        `Not a valid ${typeof t === "string" ? t : "frame"}.`,
-        typeof requestId === "string" ? requestId : undefined
-      );
-    }
+    if (!this.validate(frame)) return answerInvalid(this.ctx, client, frame);
     const f = frame as PhoneFrame;
     if (!client.device) {
-      if (f.type === "auth") return this.onAuth(client, f);
+      if (f.type === "auth") return answerAuth(this.ctx, client, f);
       if (f.type !== "hello")
         return void client.socket.close(4000, "hello first");
-      return this.onHello(client, f);
+      return answerHello(this.ctx, client, f);
     }
-    void this.route(client, f);
-  }
-
-  /** The phone checks this is its PC before it sends its token */
-  private onAuth(
-    client: Client,
-    auth: Extract<PhoneFrame, { type: "auth" }>
-  ): void {
-    const proof = this.host.store.proof(auth.keyId, auth.nonce);
-    if (!proof) {
-      this.log(`${client.remote} asked for an unknown key`);
-      this.fail(
-        client,
-        "unauthorized",
-        "This phone isn't paired. Pair it from SHIELD on the desktop: Settings, Phone."
-      );
-      client.socket.close(4001, "unauthorized");
-      return;
-    }
-    this.sendTo(client, { type: "auth.proof", proof });
-  }
-
-  private onHello(
-    client: Client,
-    hello: Extract<PhoneFrame, { type: "hello" }>
-  ): void {
-    const device = this.host.store.authenticate(hello.token, hello.device.name);
-    if (!device) {
-      this.fail(
-        client,
-        "unauthorized",
-        "This phone isn't paired. Pair it from SHIELD on the desktop: Settings, Phone."
-      );
-      client.socket.close(4001, "unauthorized");
-      return;
-    }
-    client.device = device;
-    this.log(`${device.name} connected from ${client.remote}`);
-    const config = this.host.store.get();
-    this.sendTo(client, {
-      type: "welcome",
-      protocol: PROTOCOL_VERSION,
-      pc: {
-        name: this.host.pcName,
-        appVersion: this.host.appVersion,
-        wakeMacs: this.host.wakeMacs(),
-        ...(this.host.addresses ? { addresses: this.host.addresses() } : {}),
-      },
-      settings: this.settings(config.syncChats),
-      model: this.state.model,
-      ...(this.state.activeTurn ? { activeTurn: this.state.activeTurn } : {}),
-    });
-    this.catchUp(client);
+    void routeFrame(this.ctx, client, f);
   }
 
   /** A phone back mid-turn gets the reply so far, replacing what it has */
   private catchUp(client: Client): void {
-    const live = this.live;
-    if (!live || live.turnId !== this.state.activeTurn?.turnId) return;
-    for (const tool of live.tools.values()) this.sendTo(client, tool);
-    for (const closed of live.closed) this.sendTo(client, closed);
-    if (live.approval) this.sendTo(client, live.approval);
-    if (live.text)
-      this.sendTo(client, {
-        type: "turn.token",
-        turnId: live.turnId,
-        seq: 0,
-        text: live.text,
-        reset: true,
-      });
+    for (const frame of catchUpFrames(this.live, this.state))
+      this.sendTo(client, frame);
   }
 
   /** Follows the running turn's text and tools as they go out */
   private track(frame: PcFrame): void {
-    switch (frame.type) {
-      // The running turn follows its own frames: the renderer's state about
-      // it comes in a separate message, and a phone welcomed in between
-      // would be told about a turn that hasn't started or has already ended
-      case "turn.started":
-        this.live = newLive(frame.turnId);
-        this.state.activeTurn = {
-          chatId: frame.chatId,
-          turnId: frame.turnId,
-        };
-        return;
-      case "turn.token":
-        if (this.live?.turnId !== frame.turnId)
-          this.live = newLive(frame.turnId);
-        this.live.text = frame.reset ? frame.text : this.live.text + frame.text;
-        return;
-      case "turn.tool":
-        if (this.live?.turnId === frame.turnId)
-          this.live.tools.set(frame.tool.toolCallId, frame);
-        return;
-      case "turn.approval":
-        if (this.live?.turnId !== frame.turnId)
-          this.live = newLive(frame.turnId);
-        this.live.approval = frame;
-        return;
-      case "turn.approval.closed":
-        if (!this.live) return;
-        if (this.live.approval?.approvalId === frame.approvalId)
-          this.live.approval = undefined;
-        this.live.closed.push(frame);
-        return;
-      case "turn.ended":
-        if (this.live?.turnId === frame.turnId) this.live = undefined;
-        if (this.state.activeTurn?.turnId === frame.turnId)
-          delete this.state.activeTurn;
-        return;
-    }
+    this.live = trackLiveTurn(this.live, this.state, frame);
   }
 
   private settings(syncChats: boolean): SettingsValues {
@@ -399,110 +235,6 @@ export class GatewayServer {
         ? { permissionMode: this.state.permissionMode }
         : {}),
     };
-  }
-
-  private async route(client: Client, f: PhoneFrame): Promise<void> {
-    switch (f.type) {
-      case "hello":
-        return; // already paired on this socket
-      case "ping":
-        return this.sendTo(client, {
-          type: "pong",
-          ...(f.requestId ? { requestId: f.requestId } : {}),
-        });
-      case "pong":
-        client.missedPongs = 0;
-        return;
-      case "chats.list":
-        return this.sendTo(
-          client,
-          await this.safely(f.requestId, () =>
-            this.host.listChats(f, this.host.store.get().syncChats)
-          )
-        );
-      case "chat.get":
-        return this.sendTo(
-          client,
-          await this.safely(f.requestId, () => this.host.getChat(f))
-        );
-      case "pair.invite": {
-        const invite = await this.host.createInvite?.().catch(() => undefined);
-        if (!invite || "error" in invite) {
-          return this.fail(
-            client,
-            "internal",
-            invite?.error ??
-              "SHIELD on the desktop couldn't make a pairing code.",
-            f.requestId
-          );
-        }
-        this.log(
-          `${client.device?.name ?? "A phone"} made a code to pair another device`
-        );
-        return this.sendTo(client, {
-          type: "pair.code",
-          requestId: f.requestId,
-          uri: invite.uri,
-          qr: invite.qr,
-          expiresAt: new Date(invite.expiresAt).toISOString(),
-        });
-      }
-      case "settings.set": {
-        const { syncChats, permissionMode } = f.values;
-        let config = this.host.store.get();
-        if (syncChats !== undefined)
-          config = this.host.store.update({ syncChats });
-        if (permissionMode !== undefined) {
-          if (!this.host.toRenderer(f, client.id)) {
-            return this.fail(
-              client,
-              "desktop_window_closed",
-              "Open SHIELD on the desktop to change this.",
-              f.requestId
-            );
-          }
-          // The renderer confirms with a state push; answer with the value it will take
-          this.state.permissionMode = permissionMode;
-        }
-        const settings = this.settings(config.syncChats);
-        this.sendTo(client, {
-          type: "settings",
-          requestId: f.requestId,
-          values: settings,
-        });
-        this.broadcast({ type: "settings", values: settings }, client.id);
-        return;
-      }
-      default:
-        if (RENDERER_TYPES.has(f.type) && !this.host.toRenderer(f, client.id)) {
-          const requestId = "requestId" in f ? f.requestId : undefined;
-          return this.fail(
-            client,
-            "desktop_window_closed",
-            "SHIELD's window is closed on the desktop. Open it to chat.",
-            requestId
-          );
-        }
-    }
-  }
-
-  private async safely(
-    requestId: string,
-    run: () => Promise<PcFrame>
-  ): Promise<PcFrame> {
-    try {
-      return await run();
-    } catch (error) {
-      this.log(
-        `request failed: ${error instanceof Error ? error.message : String(error)}`
-      );
-      return {
-        type: "error",
-        requestId,
-        code: "internal",
-        message: "Something went wrong on the desktop.",
-      };
-    }
   }
 
   private beat(): void {

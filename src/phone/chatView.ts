@@ -5,8 +5,10 @@
  * renderer (live turns), so both label tools the same way.
  */
 import type {
+  ChatsList,
   ChatSummary,
   PermissionMode,
+  PhonePlan,
   Message as PhoneMessage,
   Stats,
   ToolSummary,
@@ -35,6 +37,9 @@ export interface SavedChatMeta {
   updatedAt: Date | string;
   origin?: "phone";
   permissionMode?: PermissionMode;
+  kind?: "chat" | "code";
+  projectId?: string;
+  folder?: string;
 }
 
 const VERBS: Record<string, [running: string, done: string]> = {
@@ -184,8 +189,45 @@ export function toChatSummary(c: SavedChatMeta): ChatSummary {
     updatedAt: iso(c.updatedAt),
     origin: c.origin === "phone" ? "phone" : "desktop",
     ...(c.permissionMode ? { permissionMode: c.permissionMode } : {}),
+    // Chats stay as phones before Code saw them: no kind
+    ...(c.kind === "code" ? { kind: "code" as const } : {}),
+    ...(c.projectId ? { projectId: c.projectId } : {}),
+    ...(c.kind === "code" && c.folder ? { folder: c.folder } : {}),
     ...(preview && preview !== "No messages"
       ? { preview: preview.slice(0, 200) }
       : {}),
+  };
+}
+
+/** Whether a saved conversation is in a chats.list's answer; no kind is what phones before Code got */
+export function listedFor(
+  req: Pick<ChatsList, "kind" | "projectId">,
+  c: { kind?: string; projectId?: string }
+): boolean {
+  const chat = !c.kind || c.kind === "chat";
+  if (!req.kind) return chat && !c.projectId;
+  if (req.kind === "code" ? c.kind !== "code" : !chat) return false;
+  return !req.projectId || c.projectId === req.projectId;
+}
+
+const PLAN_STATUSES = new Set(["pending", "in_progress", "completed"]);
+
+/** A saved code session's plan as the phone shows it; undefined when there is none */
+export function toPhonePlan(plan: unknown): PhonePlan | undefined {
+  if (!plan || typeof plan !== "object") return undefined;
+  const { steps, note } = plan as { steps?: unknown; note?: unknown };
+  if (!Array.isArray(steps)) return undefined;
+  const kept = steps.flatMap((s: unknown) => {
+    const { step, status } = (s ?? {}) as { step?: unknown; status?: unknown };
+    return typeof step === "string" &&
+      typeof status === "string" &&
+      PLAN_STATUSES.has(status)
+      ? [{ step, status: status as PhonePlan["steps"][number]["status"] }]
+      : [];
+  });
+  if (kept.length === 0) return undefined;
+  return {
+    steps: kept,
+    ...(typeof note === "string" && note.trim() ? { note: note.trim() } : {}),
   };
 }

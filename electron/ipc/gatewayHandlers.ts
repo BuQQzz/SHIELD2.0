@@ -5,93 +5,44 @@
 import os from "os";
 import path from "path";
 import { app, ipcMain, powerSaveBlocker, type BrowserWindow } from "electron";
-import QRCode from "qrcode";
 import { ConversationStorageService } from "../services/ConversationStorageService.js";
+import { ProjectStorageService } from "../services/ProjectStorageService.js";
 import { GatewayServer, type RendererState } from "../gateway/GatewayServer.js";
 import { PairingStore } from "../gateway/pairing.js";
+import {
+  getChat,
+  knownFolders,
+  listChats,
+  listProjects,
+} from "./gateway/chatQueries.js";
+import { createPairing as newPairing } from "./gateway/pairingLink.js";
+import { gatewayInfo } from "./gateway/gatewayInfo.js";
 import { localAddresses, wakeMacs } from "../gateway/network.js";
-import { TailscaleWatcher, type TailscaleState } from "../gateway/tailscale.js";
+import { TailscaleWatcher } from "../gateway/tailscale.js";
+import { browseFolders } from "../gateway/folders.js";
 import type {
   ChatGet,
   ChatsList,
   PcFrame,
   PhoneFrame,
 } from "../gateway/protocol.js";
-import {
-  toChatSummary,
-  toPhoneMessages,
-  type SavedMessage,
-} from "../../src/phone/chatView.js";
 
-const PAGE = 50;
-
-export interface PhoneGatewayInfo {
-  enabled: boolean;
-  running: boolean;
-  port: number;
-  error?: string;
-  syncChats: boolean;
-  addresses: {
-    address: string;
-    interface: string;
-    kind: "lan" | "tailscale";
-  }[];
-  devices: {
-    id: string;
-    name: string;
-    pairedAt: string;
-    lastSeenAt?: string;
-    connected: boolean;
-    via?: "lan" | "tailscale";
-  }[];
-  /** Whether a phone can reach this PC away from home */
-  tailscale: TailscaleState;
-}
+export type { PhoneGatewayInfo } from "./gateway/gatewayInfo.js";
 
 export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
   const store = new PairingStore(
     path.join(app.getPath("userData"), "phone-gateway.json")
   );
   const storage = new ConversationStorageService();
+  const projects = new ProjectStorageService(
+    path.join(app.getPath("userData"), "projects.json")
+  );
   /** The renderer's bridge is mounted and listening */
   let rendererReady = false;
   let awake: number | null = null;
   const tailscale = new TailscaleWatcher();
 
-  const isChat = (kind: string | undefined) => !kind || kind === "chat";
-
-  /** A one-time pairing link and QR code: this PC's home address (or the one asked for), with Tailscale as the alternative */
-  const createPairing = async (address?: string) => {
-    const config = store.get();
-    const addresses = localAddresses();
-    const host =
-      address && addresses.some((a) => a.address === address)
-        ? address
-        : addresses[0]?.address;
-    if (!host)
-      return {
-        error:
-          "This PC has no home network address. Connect it to Wi-Fi or Ethernet.",
-      };
-    const { token, expiresAt } = store.createPairingToken();
-    const params = new URLSearchParams({
-      host,
-      port: String(config.port),
-      token,
-      name: os.hostname(),
-    });
-    const tailscale = addresses.find(
-      (a) => a.kind === "tailscale" && a.address !== host
-    );
-    if (tailscale) params.set("alt", tailscale.address);
-    const uri = `shield://pair?${params.toString()}`;
-    const qr = await QRCode.toDataURL(uri, {
-      errorCorrectionLevel: "M",
-      margin: 1,
-      width: 280,
-    });
-    return { uri, qr, host, expiresAt };
-  };
+  const createPairing = (address?: string) => newPairing(store, address);
 
   const server = new GatewayServer({
     store,
@@ -113,64 +64,12 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
       win.webContents.send("gateway:request", frame, connectionId);
       return true;
     },
-    listChats: async (req: ChatsList, syncChats: boolean): Promise<PcFrame> => {
-      const { conversations } = await storage.listConversations();
-      const q = req.query?.trim().toLowerCase();
-      const items = conversations
-        .filter((c) => isChat(c.kind) && !c.projectId)
-        .filter((c) => syncChats || c.origin === "phone")
-        .filter(
-          (c) =>
-            !q ||
-            c.title.toLowerCase().includes(q) ||
-            c.preview.toLowerCase().includes(q)
-        );
-      const start = req.cursor ? Math.max(0, Number(req.cursor) || 0) : 0;
-      const limit = req.limit ?? PAGE;
-      const page = items.slice(start, start + limit);
-      const next =
-        start + limit < items.length ? String(start + limit) : undefined;
-      return {
-        type: "chats",
-        requestId: req.requestId,
-        items: page.map(toChatSummary),
-        ...(next ? { nextCursor: next } : {}),
-      };
-    },
-    getChat: async (req: ChatGet): Promise<PcFrame> => {
-      // The id names a file: nothing that could step out of the folder
-      const conv =
-        /^[\w.-]+$/.test(req.chatId) && !req.chatId.includes("..")
-          ? (await storage.loadConversation(req.chatId)).conversation
-          : undefined;
-      if (!conv) {
-        return {
-          type: "error",
-          requestId: req.requestId,
-          code: "not_found",
-          message: "That chat isn't on the desktop anymore.",
-        };
-      }
-      const messages = toPhoneMessages(
-        conv.messages as unknown as SavedMessage[]
-      );
-      const lastReply = [...messages]
-        .reverse()
-        .find((m) => m.role === "assistant");
-      return {
-        type: "chat",
-        requestId: req.requestId,
-        chat: toChatSummary({
-          id: conv.id,
-          title: conv.title,
-          updatedAt: conv.updatedAt,
-          origin: conv.origin,
-          permissionMode: conv.permissionMode,
-          preview: lastReply?.text,
-        }),
-        messages,
-      };
-    },
+    listChats: (req: ChatsList, syncChats: boolean) =>
+      listChats(storage, req, syncChats),
+    getChat: (req: ChatGet) => getChat(storage, req),
+    listProjects: (requestId: string) => listProjects(projects, requestId),
+    browseFolders: (req) =>
+      browseFolders(req, () => knownFolders(projects, storage)),
     createInvite: () => createPairing(),
   });
 
@@ -184,36 +83,7 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
     }
   };
 
-  const info = (): PhoneGatewayInfo => {
-    const config = store.get();
-    const status = server.status(config.port);
-    const connected = new Map(
-      status.connected.map((c) => [c.deviceId, c.remote])
-    );
-    // Tailscale hands out 100.64.0.0/10 and fd7a:115c:a1e0::/48
-    const via = (remote: string): "lan" | "tailscale" =>
-      /^(::ffff:)?100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(remote) ||
-      remote.toLowerCase().startsWith("fd7a:115c:a1e0")
-        ? "tailscale"
-        : "lan";
-    return {
-      enabled: config.enabled,
-      running: status.running,
-      port: config.port,
-      ...(status.error ? { error: status.error } : {}),
-      syncChats: config.syncChats,
-      addresses: localAddresses(),
-      devices: config.devices.map((d) => ({
-        id: d.id,
-        name: d.name,
-        pairedAt: d.pairedAt,
-        ...(d.lastSeenAt ? { lastSeenAt: d.lastSeenAt } : {}),
-        connected: connected.has(d.id),
-        ...(connected.has(d.id) ? { via: via(connected.get(d.id)!) } : {}),
-      })),
-      tailscale: tailscale.status.state,
-    };
-  };
+  const info = () => gatewayInfo(store, server, tailscale);
 
   const apply = async () => {
     const config = store.get();

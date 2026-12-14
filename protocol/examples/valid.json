@@ -415,5 +415,144 @@
       "code": "unauthorized",
       "message": "This phone isn't paired anymore. Pair it again from the desktop."
     }
+  },
+  {
+    "name": "welcome from a PC with Code",
+    "message": {
+      "type": "welcome",
+      "protocol": 0,
+      "pc": { "name": "DESKTOP-PC", "appVersion": "0.5.3", "code": true },
+      "settings": { "syncChats": true },
+      "model": { "state": "none" }
+    }
+  },
+  {
+    "name": "chats.list of code sessions in a project",
+    "message": {
+      "type": "chats.list",
+      "requestId": "r20",
+      "kind": "code",
+      "projectId": "proj-1"
+    }
+  },
+  {
+    "name": "chats with a code session",
+    "message": {
+      "type": "chats",
+      "requestId": "r20",
+      "items": [
+        {
+          "id": "conv-9",
+          "title": "Fix the build",
+          "updatedAt": "2026-12-13T18:02:00-05:00",
+          "origin": "phone",
+          "kind": "code",
+          "projectId": "proj-1",
+          "folder": "C:\\Users\\me\\Projects\\site",
+          "permissionMode": "ask"
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat.send starting a code session in a folder",
+    "message": {
+      "type": "chat.send",
+      "requestId": "r21",
+      "text": "Why does npm run build fail?",
+      "clientMessageId": "m21",
+      "kind": "code",
+      "folder": "C:\\Users\\me\\Projects\\site",
+      "permissionMode": "ask"
+    }
+  },
+  {
+    "name": "chat.send starting a code session in a project",
+    "message": {
+      "type": "chat.send",
+      "requestId": "r22",
+      "text": "Add a dark mode",
+      "clientMessageId": "m22",
+      "kind": "code",
+      "projectId": "proj-1"
+    }
+  },
+  {
+    "name": "chat with a plan",
+    "message": {
+      "type": "chat",
+      "requestId": "r23",
+      "chat": {
+        "id": "conv-9",
+        "title": "Fix the build",
+        "updatedAt": "2026-12-13T18:02:00-05:00",
+        "origin": "phone",
+        "kind": "code",
+        "folder": "C:\\Users\\me\\Projects\\site"
+      },
+      "messages": [],
+      "plan": {
+        "steps": [
+          { "step": "Read the build error", "status": "completed" },
+          { "step": "Fix the import", "status": "in_progress" },
+          { "step": "Run the build again", "status": "pending" }
+        ],
+        "note": "The import path is wrong."
+      }
+    }
+  },
+  {
+    "name": "projects.list",
+    "message": { "type": "projects.list", "requestId": "r24" }
+  },
+  {
+    "name": "projects",
+    "message": {
+      "type": "projects",
+      "requestId": "r24",
+      "items": [
+        {
+          "id": "proj-1",
+          "name": "site",
+          "folder": "C:\\Users\\me\\Projects\\site"
+        },
+        { "id": "proj-2", "name": "Ideas" }
+      ]
+    }
+  },
+  {
+    "name": "folders.browse starting points",
+    "message": { "type": "folders.browse", "requestId": "r25" }
+  },
+  {
+    "name": "folders.browse a folder",
+    "message": {
+      "type": "folders.browse",
+      "requestId": "r26",
+      "path": "C:\\Users\\me\\Projects"
+    }
+  },
+  {
+    "name": "folders starting points",
+    "message": {
+      "type": "folders",
+      "requestId": "r25",
+      "items": [
+        { "name": "Home", "path": "C:\\Users\\me" },
+        { "name": "C:", "path": "C:\\" },
+        { "name": "site", "path": "C:\\Users\\me\\Projects\\site" }
+      ]
+    }
+  },
+  {
+    "name": "folders in a folder",
+    "message": {
+      "type": "folders",
+      "requestId": "r26",
+      "path": "C:\\Users\\me\\Projects",
+      "parent": "C:\\Users\\me",
+      "items": [{ "name": "site", "path": "C:\\Users\\me\\Projects\\site" }],
+      "truncated": false
+    }
   }
 ]
