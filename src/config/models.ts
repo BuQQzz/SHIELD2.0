@@ -13,6 +13,11 @@
 import bundledProfiles from "../../profiles/models.json";
 import type { SamplingValues } from "../services/modelSampling";
 import { checkProfileCatalog, type ProfileCatalog } from "./profileSchema";
+import {
+  chooseCatalog,
+  PROFILE_UPDATE_GLOBAL,
+  type ActiveCatalog,
+} from "./profileCatalog";
 
 /**
  * Model Capabilities
@@ -390,7 +395,21 @@ function loadBundledCatalog(): ProfileCatalog {
 // The library: profiles/models.json (docs/MODEL_PROFILES.md)
 // ---------------------------------------------------------------------------
 
-const catalog = loadBundledCatalog();
+/** The bundled catalog, for comparing an update against */
+export const BUNDLED_CATALOG = loadBundledCatalog();
+
+/**
+ * The catalog this run uses: a downloaded update the startup code left in
+ * PROFILE_UPDATE_GLOBAL when it is valid and newer, else the bundled one
+ * (profileCatalog.ts)
+ */
+export const ACTIVE_CATALOG: ActiveCatalog = chooseCatalog(
+  BUNDLED_CATALOG,
+  (globalThis as Record<string, unknown>)[PROFILE_UPDATE_GLOBAL]
+);
+if (ACTIVE_CATALOG.note) console.warn(`[Models] ${ACTIVE_CATALOG.note}`);
+
+const catalog = ACTIVE_CATALOG.catalog;
 
 /** The catalog file's own version, raised with every change to it */
 export const CATALOG_VERSION = catalog.catalogVersion;

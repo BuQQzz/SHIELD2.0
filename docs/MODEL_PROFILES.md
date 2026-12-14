@@ -13,6 +13,19 @@ Every local model SHIELD offers, and how it runs, is data in [`profiles/models.j
 3. Put the reason for each value in `notes`, as a sentence that starts with the field names it explains: what was measured, on which GPU, the date. A note is never read by code; it keeps the evidence next to the value.
 4. Run `npx vitest run src/config`. The file is checked against the schema there, and a broken file fails the build.
 5. Load the model in the app, and run the short-task sweep before calling it tested (`docs/HANDOFF.md`).
+6. Merge it. Users get it from **Settings › Runtime › Check for model updates**, with no app release (below).
+
+## Updates without a release
+
+The file on `main` is the update feed. **Check for model updates** fetches `https://raw.githubusercontent.com/BuQQzz/SHIELD2.0/main/profiles/models.json` when the user clicks it, and at no other time. Nothing is sent but the GET.
+
+- **Used only if newer and valid.** The copy must pass the full check below and have a higher `catalogVersion` than the one the next start would use. The Settings section lists the models it adds, changes and removes. Notes alone do not count as a change.
+- **Applied on the next start.** **Use it** writes the file to `<userData>/profiles/models.json`, keeping the one it replaces as `models.previous.json`. **Restart now** relaunches SHIELD. Main reads the stored file once at startup (`electron/setup/profileStartup.ts`, imported first in `main.ts`) and hands the same copy to the window through the preload. So both run one catalog, and nothing changes under a running chat.
+- **Built-in wins when newer.** An app update that bundles a higher `catalogVersion` is used over an older download. A stored file that fails the check is ignored, with a note in Settings.
+- **Undo.** **Back to …** steps back one update, or back to the built-in profiles, from the next start.
+- **Older apps.** A field this build does not know fails the check, so an older app keeps its own catalog rather than half-reading a newer one. Raise `schemaVersion` only for a change that older apps must not read.
+
+**Trying a change before it is merged:** serve the edited file (for example `python -m http.server` in its folder) and start SHIELD with `SHIELD_PROFILE_FEED=http://127.0.0.1:<port>/models.json`. Then Check, Use it, Restart now, and Back to the built-in profiles when done.
 
 ## The file
 
@@ -60,7 +73,7 @@ tiers: [ { minVramGB, contextSize?, serverPlacement?, speculative?, notes? } ]
 
 For a load, the first source that sets a value wins:
 
-1. what the user picked (the context size in the library)
+1. what the user picked in the Library's context menu: the context size, and **Draft ahead (MTP)** off for a model whose profile uses `draft-mtp` (`draftingOff` in the model settings)
 2. the file's tier for this GPU
 3. the file entry
 4. the variant's tier for this GPU

@@ -1,4 +1,5 @@
 import type { SavedCapsule } from "../services/taskCapsule";
+import type { ProfileCheck, ProfileStatus } from "./profiles";
 import type { RecommendedSampling } from "../services/modelSampling";
 import type { ToolDefinition } from "./prompts";
 import type { Plan } from "../config/plan";
@@ -44,6 +45,8 @@ export interface ModelConfig {
   name: string;
   uri: string;
   contextSize?: number;
+  /** "off": the user turned speculative decoding off for this model */
+  speculative?: "off";
   /** The user chose to load despite a low-memory warning */
   allowLowMemory?: boolean;
   /** A hosted model that takes tool definitions (services/chatTypes.ts) */
@@ -163,6 +166,8 @@ export interface ContextPlan {
   options: { contextSize: number; gpuLayers: number; memory?: MemoryNeed }[];
   recommended: number;
   placement?: "layers" | "experts";
+  /** The speculative decoding the model's profile asks for on this GPU */
+  speculative?: "ngram-mod" | "draft-mtp" | "none";
 }
 
 /** System memory a model needs (mirrors memoryCheck.ts) */
@@ -798,6 +803,27 @@ export interface RuntimeAPI {
   onProgress: (callback: (progress: RuntimeProgress) => void) => () => void;
 }
 
+/** Model profile updates (Settings › Runtime), applied on the next start */
+export interface ProfilesAPI {
+  status: () => Promise<{
+    success: boolean;
+    status?: ProfileStatus;
+    error?: string;
+  }>;
+  /** Fetch profiles/models.json from GitHub and compare */
+  check: () => Promise<{
+    success: boolean;
+    check?: ProfileCheck;
+    error?: string;
+  }>;
+  /** Keep the checked update for the next start */
+  apply: () => Promise<{ success: boolean; error?: string }>;
+  /** Go back one update, from the next start */
+  rollback: () => Promise<{ success: boolean; error?: string }>;
+  /** Restart SHIELD so a change applies */
+  restart: () => Promise<void>;
+}
+
 // Model Download Types
 export interface DownloadProgress {
   modelId: string;
@@ -997,6 +1023,7 @@ declare global {
       mcp: MCPAPI;
       modelDownload: ModelDownloadAPI;
       runtime: RuntimeAPI;
+      profiles: ProfilesAPI;
       system: SystemAPI;
       autoUpdate: AutoUpdateAPI;
       connectors: ConnectorsAPI;

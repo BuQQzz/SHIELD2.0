@@ -286,7 +286,8 @@ export class ModelRuntime {
       this.engine === "server" &&
       this.server.isRunning() &&
       this.serverModel?.id === config.id &&
-      this.requestedServerContext === config.contextSize
+      this.requestedServerContext === config.contextSize &&
+      this.serverModel.speculative === config.speculative
     ) {
       return {};
     }
@@ -305,7 +306,8 @@ export class ModelRuntime {
       reasoningEffort: profile.reasoningEffort,
       reasoningBudget: profile.reasoningBudget,
       presencePenalty: profile.presencePenalty,
-      speculative: profile.speculative,
+      speculative:
+        config.speculative === "off" ? { type: "none" } : profile.speculative,
       minP: profile.minP,
     });
 
@@ -343,13 +345,14 @@ export class ModelRuntime {
         const profile = resolveServerProfile(model, installed.file, {
           vramGB: llama.gpu === false ? null : nominalGB(total),
         });
-        return planServerContext(
+        const contextPlan = await planServerContext(
           modelPath,
           llama,
           total,
           profile.contextSize,
           profile.placement?.allLayersOnGpu === true
         );
+        return { ...contextPlan, speculative: profile.speculative?.type };
       });
       plan.catch(() => this.serverPlans.delete(modelPath));
       this.serverPlans.set(modelPath, plan);
