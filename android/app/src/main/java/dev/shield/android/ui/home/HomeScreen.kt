@@ -129,7 +129,6 @@ import dev.shield.android.ui.code.DrawerContent
 import dev.shield.android.ui.code.FolderChip
 import dev.shield.android.ui.code.NewSessionSheet
 import dev.shield.android.ui.code.PlanCard
-import dev.shield.android.ui.code.folderName
 import dev.shield.android.ui.theme.LocalShieldColors
 import dev.shield.android.ui.theme.lifted
 import kotlinx.coroutines.launch
@@ -213,6 +212,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                     chats = chats,
                     sessions = sessions,
                     projects = projects.items,
+                    sharing = settings.values?.syncChats != false,
                     openId = chat.chatId,
                     onOpen = {
                         vm.openChat(it)
@@ -362,9 +362,8 @@ fun HomeScreen(vm: ShieldViewModel) {
                         onStop = vm::stop,
                         onNewChat = startNew,
                         springs = springs,
-                        placeholder = if (chat.isCode) {
-                            "Ask SHIELD to work in " + (chat.folder?.let(::folderName) ?: "this project")
-                        } else "Ask SHIELD",
+                        // The folder is in the chip above: short enough to fit beside the buttons
+                        placeholder = if (chat.isCode) "Ask SHIELD to work here" else "Ask SHIELD",
                         mode =chat.mode ?: settings.values?.permissionMode,
                         modeEnabled = conn is ConnState.Connected && settings.values != null,
                         onMode = vm::setChatMode,

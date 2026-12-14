@@ -62,6 +62,8 @@ fun ColumnScope.DrawerContent(
     chats: List<ChatSummary>,
     sessions: List<ChatSummary>,
     projects: List<ProjectSummary>?,
+    /** The desktop shares its chats and sessions; off, only the phone's own are listed */
+    sharing: Boolean,
     openId: String?,
     onOpen: (String) -> Unit,
     onNewSession: () -> Unit,
@@ -108,7 +110,8 @@ fun ColumnScope.DrawerContent(
             if (sessions.isEmpty()) {
                 item {
                     Text(
-                        "No code sessions yet. Start one in a project folder on your PC.",
+                        if (sharing) "No code sessions yet. Start one in a project folder on your PC."
+                        else "Sessions started on the PC show here once Share chats is on in Settings.",
                         Modifier.padding(horizontal = 28.dp, vertical = 12.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant,
