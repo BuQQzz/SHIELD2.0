@@ -14,10 +14,17 @@ The model catalog is now data: [`profiles/models.json`](../profiles/models.json)
 
 The work comes in phases, one PR each:
 
-1. **Done, this PR.** The data file, its check and the resolver, with no behavior change. Tests prove every library file loads with the same arguments as before.
-2. **Next.** Settings per GPU size, launch flags from the profile (batch sizes, speculative decoding including PrismML's MTP drafting), a runtime feature probe, `min_p`, and Bonsai 2.5's MTP file and 12 GB tier. Needs a real load on the 4070: this PC still runs Bonsai-demo b10685 through `SHIELD_LLAMA_SERVER` and has never installed the managed runtime.
+1. **Done (PR #85).** The data file, its check and the resolver, with no behavior change. Tests prove every library file loads with the same arguments as before.
+2. **This PR.** `tiers` (settings per GPU size), `speculative` (ngram-mod, PrismML's `draft-mtp`, or none) and `sampling.minP` (`--min-p`) from the profile, and a per-model `toolTemperatureCap`. A load reads the server's `--help` once per binary and falls back from `draft-mtp` to `ngram-mod` on a build without it. Bonsai 2.5 gets the `-mtp` file (picked from 12 GB), a 12 GB tier (64k, 1024-token batches, MTP for the `-mtp` file) and its model card's sampling. **The 12 GB values are provisional until measured on the 4070** (steps below). This PC still runs Bonsai-demo b10685 through `SHIELD_LLAMA_SERVER` and has never installed the managed runtime, which MTP needs.
 3. **Then.** A "Check for model updates" button that fetches the newer `profiles/models.json` from `main`, plus per-model overrides in Settings.
 4. **Only if phase 2's 48K–64K runs call for it.** Compaction thresholds per profile.
+
+**Measuring the 12 GB tier on the 4070** (with the GPU free):
+
+1. Settings › Runtime: install the managed runtime (`prism-b12128`), and unset `SHIELD_LLAMA_SERVER` for the run so it is used.
+2. Download Bonsai 2.5 27B in the library; on 12 GB it picks `Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf`. Keep it in `D:\AIMODELS`.
+3. Load at 32k, 48k and 64k, with MTP on and with `SHIELD_SPEC_TYPE=none`. For each: peak VRAM (`nvidia-smi`), decode and prompt tok/s from the server log, and that the `[LlamaServer] Starting` line has `--spec-type draft-mtp`.
+4. Run the short-task sweep (`tmp/ui-check/compare.mjs`, `DENY=1`). Set the tier's `contextSize` and batches to what held, note the numbers in the JSON, raise `catalogVersion`.
 
 Still decided by the model's name: the Gemma 4 native-tools check in `usesNativeToolCalling` (`src/config/systemPrompts.ts`), and the prompt family of a model outside the library.
 

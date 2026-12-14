@@ -74,6 +74,7 @@ const SAMPLING: Spec = {
     topK: num(0, 1000, { integer: true, optional: true }),
     topP: num(0, 1, { optional: true }),
     repeatPenalty: num(0.5, 2, { optional: true }),
+    minP: num(0, 1, { optional: true }),
   },
 };
 
@@ -86,6 +87,31 @@ const PLACEMENT: Spec = {
     cudaGraphs: optional({ kind: "literal", value: false }),
   },
 };
+
+/** SpeculativeDecoding; the draft fields only mean something for draft-mtp */
+const SPECULATIVE: Spec = {
+  kind: "object",
+  fields: {
+    type: str({ values: ["ngram-mod", "draft-mtp", "none"] }),
+    draftMin: num(0, 16, { integer: true, optional: true }),
+    draftMax: num(1, 16, { integer: true, optional: true }),
+    pMin: num(0, 1, { optional: true }),
+  },
+};
+
+const TIERS: Spec = optional({
+  kind: "array",
+  of: {
+    kind: "object",
+    fields: {
+      minVramGB: num(1, 1024),
+      contextSize: num(512, 1_048_576, { integer: true, optional: true }),
+      serverPlacement: optional(PLACEMENT),
+      speculative: optional(SPECULATIVE),
+      notes: optional({ kind: "array", of: str() }),
+    },
+  },
+});
 
 /**
  * A bare GGUF file name: no folders and no "..", since it names the file on
@@ -105,6 +131,8 @@ const FILE: Spec = {
     reasoningEffort: optional(str()),
     contextSize: num(512, MAX_CONTEXT, { integer: true, optional: true }),
     reasoningBudget: num(0, 1_000_000, { integer: true, optional: true }),
+    speculative: optional(SPECULATIVE),
+    tiers: TIERS,
     caution: optional(str()),
     notes,
   },
@@ -175,6 +203,9 @@ const VARIANT: Spec = {
     reasoningEffort: optional(str()),
     reasoningBudget: num(0, 1_000_000, { integer: true, optional: true }),
     presencePenalty: num(-2, 2, { optional: true }),
+    speculative: optional(SPECULATIVE),
+    tiers: TIERS,
+    toolTemperatureCap: num(0, 2, { optional: true }),
     remindToRun: bool(true),
     nativeToolCalls: bool(true),
     files: { kind: "array", of: FILE, minItems: 1 },

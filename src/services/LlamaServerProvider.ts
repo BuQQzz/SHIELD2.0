@@ -22,6 +22,8 @@ import {
   serverEnv,
   defaultThreads,
   findLlamaServer,
+  readServerHelp,
+  resolveSpeculative,
 } from "./llamaServer/launch.js";
 import {
   chunkProgress,
@@ -113,7 +115,7 @@ import {
   type SavedCapsule,
   type SavedMessage,
 } from "./taskCapsule.js";
-import type { ServerPlacement } from "../config/models.js";
+import type { ServerPlacement, SpeculativeDecoding } from "../config/models.js";
 import type {
   ChatMessage,
   ChatOptions,
@@ -157,6 +159,10 @@ export interface ServerLoadOptions {
   reasoningBudget?: number;
   /** Sent as presence_penalty with every request (catalog presencePenalty) */
   presencePenalty?: number;
+  /** How the server drafts ahead (catalog speculative); ngram-mod when unset */
+  speculative?: SpeculativeDecoding;
+  /** `--min-p`, the server's default for requests (catalog sampling.minP) */
+  minP?: number;
 }
 
 /**
@@ -743,14 +749,23 @@ export class LlamaServerProvider {
     options: ServerLoadOptions
   ): Promise<void> {
     const port = await freePort();
+    // Only a build that lists an option gets it (readServerHelp)
+    const { speculative, note } = resolveSpeculative(
+      options.speculative,
+      options.speculative?.type === "draft-mtp"
+        ? await readServerHelp(binary)
+        : null
+    );
+    if (note) console.warn(`[LlamaServer] ${note}`);
     const args = buildServerArgs({
       modelPath: options.modelPath,
       contextSize: options.contextSize,
       port,
       threads: defaultThreads(),
-      specType: process.env.SHIELD_SPEC_TYPE === "none" ? "none" : "ngram-mod",
+      speculative,
       placement: options.placement,
       reasoningBudget: options.reasoningBudget,
+      minP: options.minP,
     });
     console.log(`[LlamaServer] Starting ${binary} ${args.join(" ")}`);
 

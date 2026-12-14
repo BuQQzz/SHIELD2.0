@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": 1,
+  "catalogVersion": 2,
   "defaultModelId": "bonsai-2.5-27b",
   "notes": [
     "defaultModelId: Bonsai 2.5 27B fits an 8 GB GPU whole like Bonsai 2 27B, the default before it, and did better side by side: 10 of 10 Code runs where Bonsai 2 timed out twice on the long task (2026-11-25). Bonsai 2 27B had replaced Qwen3-Coder-30B, whose experts spill into system RAM."
@@ -273,6 +273,29 @@
           },
           "files": [
             {
+              "name": "Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf",
+              "hfRepo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+              "sizeBytes": 6232818944,
+              "minVRAM": 12,
+              "reasoningBudget": 2560,
+              "tiers": [
+                {
+                  "minVramGB": 12,
+                  "speculative": {
+                    "type": "draft-mtp",
+                    "draftMin": 0,
+                    "draftMax": 3,
+                    "pMin": 0
+                  }
+                }
+              ],
+              "notes": [
+                "The same weights as PTQ1_0 with PrismML's multi-token-prediction head (+240 MB). PrismML's RTX 4090 preset on prism-b12128: --spec-type draft-mtp with 0-3 drafted tokens, decode 113 to 214 tok/s, prompt reading slower (presets/llama.cpp/mtp-cuda.json).",
+                "Only for 12 GB and up: the 8 GB placement has no room for the head. On a build without draft-mtp the load falls back to ngram-mod.",
+                "reasoningBudget: as the PTQ1_0 file."
+              ]
+            },
+            {
               "name": "Ternary-Bonsai-2.5-27B-PTQ1_0.gguf",
               "hfRepo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
               "sizeBytes": 5990000000,
@@ -304,7 +327,30 @@
           "notes": [
             "serverPlacement, contextSize: Bonsai 2 27B's architecture and weight format, so its placement. 32k with an 8-bit cache used 7.3-7.6 GB in the app on an 8 GB RTX 2070 SUPER (2026-11-25/26).",
             "reasoningEffort, nativeToolCalls, remindToRun: Bonsai 2's settings, kept (not tuned for 2.5 yet). With them, side by side with Bonsai 2 on the same build: write, code, fix, split and a build-and-review task, 10 of 10 with no failed calls (Bonsai 2 timed out on the long task twice); growing-project step 17 2 of 2 at 594 and 1,210 s (Bonsai 2 1,340 s) (2026-11-25/26).",
-            "presencePenalty: as for Bonsai 2; without it, Bonsai 2 looped on the write task."
+            "presencePenalty: as for Bonsai 2; without it, Bonsai 2 looped on the write task.",
+            "sampling: Bonsai 2.5's model card (temperature 1, top-p 0.95, top-k 20, min-p 0, no repeat penalty); the tool temperature cap still applies. presencePenalty stays at Bonsai 2's 1.5 until measured without it (2026-12-14)."
+          ],
+          "sampling": {
+            "temperature": 1,
+            "topP": 0.95,
+            "topK": 20,
+            "repeatPenalty": 1,
+            "minP": 0
+          },
+          "tiers": [
+            {
+              "minVramGB": 12,
+              "contextSize": 65536,
+              "serverPlacement": {
+                "allLayersOnGpu": true,
+                "ubatchSize": 1024,
+                "kvCacheType": "q8_0",
+                "cudaGraphs": false
+              },
+              "notes": [
+                "Provisional until measured on the RTX 4070 (12 GB): 64k with an 8-bit cache and 1024-token batches. The 8 GB settings are the variant's own, measured on the 2070 SUPER."
+              ]
+            }
           ]
         },
         {

@@ -97,6 +97,10 @@ export interface ModelFile {
    * Past it the thought is closed and the model answers
    */
   reasoningBudget?: number;
+  /** Overrides the variant's speculative decoding for this quantization */
+  speculative?: SpeculativeDecoding;
+  /** Settings for larger GPUs; see ModelTier */
+  tiers?: ModelTier[];
   /**
    * Shown in the library when this file is the one picked for the user's
    * GPU: what to expect from a quantization squeezed past where it holds up
@@ -105,6 +109,54 @@ export interface ModelFile {
   /** Why the values are what they are: measurements, dates, sources */
   notes?: string[];
 }
+
+/**
+ * How llama-server drafts tokens ahead for the model to check (output is
+ * unchanged; only speed):
+ * - ngram-mod: from text already in the context, +65% on edits; the
+ *   default, for any model
+ * - draft-mtp: with the model's own multi-token-prediction head, for a
+ *   GGUF that carries one (PrismML's `-mtp` files). Needs a runtime that
+ *   lists draft-mtp; on one that does not, the server falls back to
+ *   ngram-mod. Faster decode, slower prompt reading
+ * - none: off
+ */
+export type SpeculativeDecoding =
+  | { type: "ngram-mod" }
+  | { type: "none" }
+  | {
+      type: "draft-mtp";
+      /** Fewest tokens drafted per pass (`--spec-draft-n-min`, default 0) */
+      draftMin?: number;
+      /** Most tokens drafted per pass (`--spec-draft-n-max`, default 3) */
+      draftMax?: number;
+      /** Least draft probability kept (`--spec-draft-p-min`, default 0) */
+      pMin?: number;
+    };
+
+/**
+ * Settings for GPUs with at least `minVramGB` of memory, over the entry it
+ * sits in: the same file can take a larger window or bigger batches on a
+ * 12 GB card than on an 8 GB one. Of an entry's tiers, the one with the
+ * highest `minVramGB` the GPU meets applies.
+ */
+export interface ModelTier {
+  /** GPU memory as sold, in GB (an 8 GB card reports 7.6 GiB: it counts as 8) */
+  minVramGB: number;
+  contextSize?: number;
+  serverPlacement?: ServerPlacement;
+  speculative?: SpeculativeDecoding;
+  notes?: string[];
+}
+
+/** A catalog's sampling: the four request values, and the server's min-p */
+export type CatalogSampling = Partial<SamplingValues> & {
+  /**
+   * `--min-p`: the server's default for requests, which do not send one.
+   * llama.cpp's own default is 0.05
+   */
+  minP?: number;
+};
 
 /** A family's id in profiles/models.json ("qwen", "bonsai", ...) */
 export type LibraryFamilyId = string;
@@ -203,6 +255,15 @@ export interface ModelMetadata {
    * of a GGUF's general.sampling, so it applies alongside the file's values
    */
   presencePenalty?: number;
+  /** llama-server only: how the server drafts ahead; ngram-mod when unset */
+  speculative?: SpeculativeDecoding;
+  /** Settings for larger GPUs, for every file; see ModelTier */
+  tiers?: ModelTier[];
+  /**
+   * The highest temperature its recommended sampling gets while tools are
+   * available (modelSampling.TOOL_TEMPERATURE_CAP, 0.5, when unset)
+   */
+  toolTemperatureCap?: number;
   /**
    * Before a Code turn ends, ask the model once to run code it changed and
    * never ran (handlers/runReminder.ts). Bonsai 2 27B shipped untested
@@ -224,7 +285,7 @@ export interface ModelMetadata {
    * Sampling its makers recommend, for a model whose file does not say
    * (general.sampling in the GGUF comes first)
    */
-  sampling?: Partial<SamplingValues>;
+  sampling?: CatalogSampling;
   /** Why the values are what they are: measurements, dates, sources */
   notes?: string[];
 }

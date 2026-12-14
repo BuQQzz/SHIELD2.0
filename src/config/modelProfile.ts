@@ -4,12 +4,18 @@
  * Everything a model load or request needs from the catalog comes from
  * here, so a new setting is one field in profiles/models.json plus one line
  * in this resolver, and every caller gets it (docs/MODEL_PROFILES.md).
- * Order, first that sets it wins: the file entry, then the variant. The
- * GGUF's own values (general.sampling) and SHIELD's defaults apply where
- * neither does, in the code that reads them.
+ * Most specific wins: the file's tier for this GPU, the file, the variant's
+ * tier, the variant. The GGUF's own values (general.sampling) and SHIELD's
+ * defaults apply where none of them does, in the code that reads them.
  */
 
-import type { ModelFile, ModelMetadata, ServerPlacement } from "./models";
+import type {
+  ModelFile,
+  ModelMetadata,
+  ModelTier,
+  ServerPlacement,
+  SpeculativeDecoding,
+} from "./models";
 import type { ModelFamily } from "../types/prompts";
 
 /** What a llama-server load takes from the catalog */
@@ -20,31 +26,79 @@ export interface ServerProfile {
   reasoningEffort?: string;
   reasoningBudget?: number;
   presencePenalty?: number;
+  /** Unset: SHIELD's default, ngram-mod */
+  speculative?: SpeculativeDecoding;
+  /** `--min-p`, the server's default for requests */
+  minP?: number;
 }
 
-type ProfileSource = Pick<
+type VariantSource = Pick<
   ModelMetadata,
   | "contextSize"
   | "serverPlacement"
   | "reasoningEffort"
   | "reasoningBudget"
   | "presencePenalty"
+  | "speculative"
+  | "tiers"
+  | "sampling"
 >;
 
-/** The settings a load of this file of this variant uses */
+type FileSource = Pick<
+  ModelFile,
+  | "contextSize"
+  | "serverPlacement"
+  | "reasoningEffort"
+  | "reasoningBudget"
+  | "speculative"
+  | "tiers"
+>;
+
+/**
+ * The tier for this GPU: the highest `minVramGB` it meets. None when the
+ * GPU is unknown, so an unknown machine gets the base settings
+ */
+export function pickTier(
+  tiers: ModelTier[] | undefined,
+  vramGB: number | null | undefined
+): ModelTier | undefined {
+  if (!tiers || vramGB == null) return undefined;
+  return tiers
+    .filter((tier) => vramGB >= tier.minVramGB)
+    .sort((a, b) => b.minVramGB - a.minVramGB)[0];
+}
+
+/**
+ * The settings a load of this file of this variant uses on a GPU with
+ * `vramGB` of memory (as sold; null or unset when unknown)
+ */
 export function resolveServerProfile(
-  model: ProfileSource,
-  file: Pick<
-    ModelFile,
-    "contextSize" | "serverPlacement" | "reasoningEffort" | "reasoningBudget"
-  >
+  model: VariantSource,
+  file: FileSource,
+  { vramGB }: { vramGB?: number | null } = {}
 ): ServerProfile {
+  const variantTier = pickTier(model.tiers, vramGB);
+  const fileTier = pickTier(file.tiers, vramGB);
   return {
-    contextSize: file.contextSize ?? model.contextSize,
-    placement: file.serverPlacement ?? model.serverPlacement,
+    contextSize:
+      fileTier?.contextSize ??
+      file.contextSize ??
+      variantTier?.contextSize ??
+      model.contextSize,
+    placement:
+      fileTier?.serverPlacement ??
+      file.serverPlacement ??
+      variantTier?.serverPlacement ??
+      model.serverPlacement,
     reasoningEffort: file.reasoningEffort ?? model.reasoningEffort,
     reasoningBudget: file.reasoningBudget ?? model.reasoningBudget,
     presencePenalty: model.presencePenalty,
+    speculative:
+      fileTier?.speculative ??
+      file.speculative ??
+      variantTier?.speculative ??
+      model.speculative,
+    minP: model.sampling?.minP,
   };
 }
 
