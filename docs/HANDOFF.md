@@ -1,6 +1,6 @@
 # SHIELD — Session Handoff
 
-**Last session:** 2026-12-09 → 12 (Windows): SHIELD for Android, released in v0.5.0 to v0.5.2; see the Android section. Before that, 2026-11-07 → 09 on Linux (`test/growing-project`, stacked on `feat/agent-native-tools` → `feat/qwen38-native-history` → PR #56): the design thread with Astra, native tools for team agents, and a 20-step growing-project test with fixes, see the first update. Before that, 2026-11-04 → 06 (`fix/qwen38-8gb`, `feat/qwen38-native-history`): Qwen3.8 27B on the 8 GB card and native tool history. Before that, 2026-11-03 on Windows (`main`): a declutter pass. PR #49 removed unused files and packages; the docs pass moved finished plans, research and old feature write-ups to [archive/](./archive/). Before that, 2026-10-30 → 11-02 (PRs #47, #48), 2026-10-30 (PR #46), 2026-10-27 → 30 on Linux and 2026-10-26 → 29 on Windows.
+**Last session:** 2026-12-13 → 14 (Windows): Code mode on the phone, PRs #80 to #82; see the first update. Before that, 2026-12-09 → 12: SHIELD for Android, released in v0.5.0 to v0.5.2; see the Android section. Before that, 2026-11-07 → 09 on Linux (`test/growing-project`, stacked on `feat/agent-native-tools` → `feat/qwen38-native-history` → PR #56): the design thread with Astra, native tools for team agents, and a 20-step growing-project test with fixes, see the first update. Before that, 2026-11-04 → 06 (`fix/qwen38-8gb`, `feat/qwen38-native-history`): Qwen3.8 27B on the 8 GB card and native tool history. Before that, 2026-11-03 on Windows (`main`): a declutter pass. PR #49 removed unused files and packages; the docs pass moved finished plans, research and old feature write-ups to [archive/](./archive/). Before that, 2026-10-30 → 11-02 (PRs #47, #48), 2026-10-30 (PR #46), 2026-10-27 → 30 on Linux and 2026-10-26 → 29 on Windows.
 **Branches (2026-11-03):** `main` is the only long-lived branch.
 **Tests:** 1394 passing, 7 skipped (2026-11-09); run `npx vitest run`, `npx tsc --noEmit`. `prettier --check` flags `src/components/ui/button.tsx` and `scripts/bench/mcp.ts`, already unformatted: do not run `prettier --write` over whole folders.
 
@@ -8,7 +8,45 @@
 
 Read this first: the updates below, newest first, then [SHIELD_AGENT_ARCHITECTURE.md](./SHIELD_AGENT_ARCHITECTURE.md) (§21 agent teams, §17 decision log, §13 priorities, §20 evidence) and [testing/AGENT_BENCHMARK.md](./testing/AGENT_BENCHMARK.md). Updates from 2026-10-24 and earlier (the hang hunt, team fixes, the Linux port, agent teams v1, and the September work: Code view, terminal, memory, Gemma, model library) are in [archive/HANDOFF_HISTORY.md](./archive/HANDOFF_HISTORY.md); sections below that name them ("Update — 2026-10-23 → 24" and earlier) mean that file.
 
-## SHIELD for Android (2026-12-09 → 12; start here for phone work)
+## Update — 2026-12-13 → 14: Code mode on the phone (start here for phone work)
+
+Run SHIELD Code on the PC from the phone: start sessions in project folders, continue them, approve and stop, from anywhere on Tailscale. Plan file: Phase 5 in the tracker doc. Team stays on the desktop for now.
+
+**PRs (stacked, drafts, none merged):**
+
+| PR  | Branch                    | Base                      | What                                                                                                                                                                                                                                   |
+| --- | ------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #80 | `feat/phone-code`         | `main`                    | Protocol (additive, still v0) and desktop: `kind`/`projectId`/`folder` on chats, `projects.list`, `folders.browse`, `chat.send` for a new code session, `chat.plan`, `welcome.pc.code`; the bridge waits for `folderReady`. CI passed. |
+| #81 | `feat/phone-code-android` | `feat/phone-code`         | Android data layer: protocol types, `ChatState` kind/folder/plan, `ShieldViewModel` sessions/projects/folders, `ChatCache` per kind.                                                                                                   |
+| #82 | `feat/phone-code-ui`      | `feat/phone-code-android` | Android UI: the Chat/Code switch, session list, New session sheet, folder browser, folder chip, plan card.                                                                                                                             |
+| —   | `feat/phone-code-docs`    | `feat/phone-code-ui`      | These docs.                                                                                                                                                                                                                            |
+
+CI runs only on PRs against `main`, so #81 and #82 get CI once retargeted after #80 merges. Merge in order.
+
+**How it works:**
+
+- The phone sends the code fields only when `welcome.pc.code` is true; an older desktop answers `bad_request` and the phone says "Update SHIELD on the PC to use Code". `chats.list` without `kind` returns exactly the old answer.
+- `folders.browse` (`electron/gateway/folders.ts`) lists folders only: Home, the drives and known project/session folders at the root; it skips dot, `$` and system folders (AppData, node_modules…), needs an absolute path, caps at 500 entries and gives up after 2 s.
+- A new code send calls `newSession(folder, projectId)` in `App.tsx`: an existing project by id or folder, else a new project for that folder, then `handleNewSession` with the folder instead of the picker. The bridge holds the send until `folderReady`, with a 30 s limit.
+- A turn the desktop refuses (its send shows the error and returns) now ends on the phone as failed with the desktop's reason; before, the reply vanished silently (`6fb1282`, found in the test below).
+
+**Tested on the OnePlus (2026-12-13, dev app from the `SHIELD-android` folder, Gemma 4 12B):** the switch, the project list, the folder browser (Home, drives, project folders, Up, Use this folder), starting a session in team-advanced (chip, greeting, the PC created the session in that folder). The first code turn was refused: with Gemma at 8K, SHIELD's instructions plus the connected services' tools take about 5,600 of 8,192 tokens. Not yet tested end to end: a full code turn with file tools, an approved write, Stop, a session in a browsed folder, the desktop's Code view showing it, and the Pixel on LTE.
+
+**Next:**
+
+1. Make room for a code turn: a bigger context (16K may spill Gemma to RAM on 12 GB) or fewer connectors, then finish the end-to-end list above on both phones.
+2. Run the macrobenchmarks for the drawer and the switch.
+3. Merge #80 → #81 → #82 → docs with the user's approval, then release.
+4. Maybe: let code sessions show on the phone even with Share chats off (today they follow it, like chats).
+
+**Things that cost time:**
+
+- The firewall rule "SHIELD phone gateway (dev)" allows only `SHIELD-android\node_modules\electron\dist\electron.exe`. Phones can't reach a dev app run from any other folder: check out the branch there (detached) to test, and put it back on `main` after.
+- `npx tsc --noEmit` checks only `src/`; check `electron/` files with a scratch tsconfig.
+- The OnePlus on home Wi-Fi can't reach the PC on Ethernet (ARP fails); it connects only over Tailscale, whose app on it sometimes drops until opened.
+- The OnePlus has the debug-signed build and the Pixel the release-signed one; a release APK won't install over the OnePlus's debug build.
+
+## SHIELD for Android (2026-12-09 → 12)
 
 **Released:** v0.5.0 (preview, PR #70), v0.5.1 (PR #71), v0.5.2 (hotfix, PR #72, #73), each with a signed APK on the GitHub release. **Plan and tracker:** the Claude Doc "SHIELD Android — Plan & Progress Tracker" (<https://claude.ai/artifact/4ZbpTR1NiBTjhGZN4nv69D>); its tracker table is the source of truth for done and next, and the coding agents update it as work lands. **Design:** [DESIGN.md](./DESIGN.md).
 
