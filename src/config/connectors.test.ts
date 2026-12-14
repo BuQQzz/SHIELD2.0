@@ -204,7 +204,7 @@ describe("fitting a service's tools into the window (Notion, 77 tools)", () => {
 describe("tools too large for the window", () => {
   it("says what happened and what to do", async () => {
     const { toolsTooLargeMessage } =
-      await import("../services/LlamaServerProvider");
+      await import("../services/llamaServer/limits");
     const message = toolsTooLargeMessage(61234, 32768);
     expect(message).toContain("61,234");
     expect(message).toContain("Plugins page");
