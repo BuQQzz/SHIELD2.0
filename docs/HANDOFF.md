@@ -1,6 +1,6 @@
 # SHIELD — Session Handoff
 
-**Last session:** 2026-12-09 → 12 (Windows): SHIELD for Android, released in v0.5.0 to v0.5.2; see the Android section. Before that, 2026-11-07 → 09 on Linux (`test/growing-project`, stacked on `feat/agent-native-tools` → `feat/qwen38-native-history` → PR #56): the design thread with Astra, native tools for team agents, and a 20-step growing-project test with fixes, see the first update. Before that, 2026-11-04 → 06 (`fix/qwen38-8gb`, `feat/qwen38-native-history`): Qwen3.8 27B on the 8 GB card and native tool history. Before that, 2026-11-03 on Windows (`main`): a declutter pass. PR #49 removed unused files and packages; the docs pass moved finished plans, research and old feature write-ups to [archive/](./archive/). Before that, 2026-10-30 → 11-02 (PRs #47, #48), 2026-10-30 (PR #46), 2026-10-27 → 30 on Linux and 2026-10-26 → 29 on Windows.
+**Last session:** 2026-12-09 → 12 (Windows): SHIELD for Android, released in v0.5.0 to v0.5.2; see the Android section. Before that, 2026-11-15 → 26 on Linux (PRs #68, #69): hosted models, parallel Team and long runs, see that update. Before that, 2026-11-07 → 09 on Linux (`test/growing-project`, stacked on `feat/agent-native-tools` → `feat/qwen38-native-history` → PR #56): the design thread with Astra, native tools for team agents, and a 20-step growing-project test with fixes, see the first update. Before that, 2026-11-04 → 06 (`fix/qwen38-8gb`, `feat/qwen38-native-history`): Qwen3.8 27B on the 8 GB card and native tool history. Before that, 2026-11-03 on Windows (`main`): a declutter pass. PR #49 removed unused files and packages; the docs pass moved finished plans, research and old feature write-ups to [archive/](./archive/). Before that, 2026-10-30 → 11-02 (PRs #47, #48), 2026-10-30 (PR #46), 2026-10-27 → 30 on Linux and 2026-10-26 → 29 on Windows.
 **Branches (2026-11-03):** `main` is the only long-lived branch.
 **Tests:** 1394 passing, 7 skipped (2026-11-09); run `npx vitest run`, `npx tsc --noEmit`. `prettier --check` flags `src/components/ui/button.tsx` and `scripts/bench/mcp.ts`, already unformatted: do not run `prettier --write` over whole folders.
 
@@ -32,6 +32,61 @@ Read this first: the updates below, newest first, then [SHIELD_AGENT_ARCHITECTUR
 **Releasing:** bump `package.json` (`npm version X --no-git-tag-version`) and `versionCode`/`versionName` in `android/app/build.gradle.kts`, add a CHANGELOG entry, merge the release PR, run the **Build Windows** and **Build Linux** workflows on `main`, build the APK locally, then `gh release create vX --target <merge commit> --latest` with the APK, both `.exe`, the `.blockmap`, the AppImage and both `latest*.yml`.
 
 **Known gaps:** error states for a sleeping PC, no model or a revoked token (tracker 4.3); gateway tests for auth, streaming and reconnect (2.8); Wake-on-LAN from away needs an always-on device at home (4.5); a smoothness pass at 120 Hz (4.6).
+
+## Update — 2026-11-15 → 26: hosted models, parallel Team and long runs (Linux; PRs #68, #69, merged 2026-12-11)
+
+Tested live in the real app on Linux (RTX 2070 SUPER 8 GB), with hosted models on Experiential through the user's own key in a separate test profile. The app was driven over CDP (`tmp/ui-check/exp-chat.mjs`, git-ignored; the window is started with `--remote-debugging-port` so the keyring still works, since Playwright's `electron.launch` forces the basic password store). Every test was a real run; there were no fake-gateway tests.
+
+**Stable tool calls on hosted models (#68):**
+
+- Hosted models get native tools (`tools`/`tool_choice`). Before, DeepSeek wrote DSML text and calls failed. Chat and code bursts on DeepSeek V4.1 Flash then passed 100%.
+- A 7-turn code session: 44 requests, 55 calls, only 3 refusals (correct ones, for paths outside the folder). The 128K tidying never triggered, since DeepSeek reads in pieces, so it is unit-tested only.
+- Memory (notes, recall, `search_memory`/`open_memory`) goes only to models held to zero retention, unless the user picks "Share with this model". Verified live.
+- Cost per reply and per chat comes from the gateway's `usage.cost`, with the listed price in the tooltip. Verified live.
+
+**Parallel Team (#69):** up to 4 agents at once on hosted models (local stays at 1, one server slot). A file belongs to the first agent that changes it. Agents can leave notes for each other (`add_team_note` with `to`).
+
+- DeepSeek V4.1 Flash: two coders ran together (0-10 s and 0-11 s); the turn took 27 s against 56 s one after another.
+- Coordination run: the tester sent the coder a note by run id, and all 22 tests passed. Whether the coder acted on the note is unit-tested only.
+
+**Thinking on hosted models:**
+
+- A user test got stuck because thinking used all 8,192 `max_tokens` twice. Hosted replies now get at least 32,768 (capped by the catalog), and streamed reasoning is read from `reasoning_content`/`reasoning`/`reasoning_details`.
+- The thinking picker (Default to Max) works. Instant gave 0 reasoning tokens on DeepSeek.
+- GLM 5.3 Flash ignores effort "none" (2,134 reasoning tokens) but takes "low" (22), and SHIELD now learns this per model. Live: 1,028 → 23.
+- Hosted waits show "Sending…", "Thinking · Ns" and "Working on the results", not the local stall timer. In a 52 s Extra high run there was no false "frozen" bar.
+
+**Long tasks (cloud only; local and Bonsai rules unchanged):**
+
+- **Suites** (`tmp/ui-check/suite.sh`, git-ignored): easy, bugfix (5 planted bugs), complex, server, long (a 14-item kanban spec, 90 min), cut and resume.
+- **Easy, bugfix and complex:** on DeepSeek V4.1, Gemini 3.8, Qwen3.8, GLM 5.3, MiMo v2.6 and MiniMax M3.1 (all Flash), 18 of 18 runs were correct, with no guard misfires. The longest single replies were 423 s (MiMo, 72K characters of thinking) and 301 s (GLM). They were streamed, so nothing was cut.
+- **Long suite:**
+  - DeepSeek: 173 tests in 4.7 min.
+  - Gemini: 61 tests in 9.9 min.
+  - GLM: 187 tests in 25.5 min, on a rerun. Its first run thought to the 32K limit 3 times, which is now handled with a resend at low effort.
+- **Complex and server suites** on all 6 Flash models: all passed (38-116 tests), with no safeguard fired and nothing left running.
+- **Reply cut short (`SUITE=cut`, a 700-word file at a 4,000-token limit):** DeepSeek, Gemini and GLM all reached 700 of 700 words. Some gateways drop a cut call entirely (an empty reply, with tokens spent), and SHIELD now tells this apart from thinking.
+- **Spend ask** (MCP settings, off by default): on Gemini with the limit at $0.05 it asked about every $0.05, on a task that cost $1.14 in all.
+- **Resume after a restart** ("Continue on <model>"): worked on DeepSeek.
+- **Small window churn:** at a forced 48K window the resumed run churned for 40 minutes (17 summaries, 913 calls, mostly re-reads). A "you read X n times" note changed nothing and was removed. The idle ask (60 calls without a file change) asked after 3.5 minutes instead. Finished runs peak at 22-27 calls without a change, and full-window runs never triggered it.
+- **Background jobs:** no Flash model used `background: true`. They used `nohup`/`setsid &` instead, which "Tasks running" finds (by `SHIELD_TASK_ID` in `/proc`). Live, Gemini left `server.py` running, and the UI's Stop ended it. A bug was also fixed: cloud models had never received background jobs, because `useToolPolicy` didn't pass the setting.
+- **Ask mode with delete-only prompts:** 0 prompts in the complex and server runs; only deletes asked. A venv carried over in the persistent shell, and all three models used background jobs.
+- **Real bugs found by the runs and fixed:**
+  - `write_file` failed when the parent folder was missing (4 of 6 models).
+  - A stopped turn's command result leaked into the next chat.
+  - `cmd | tail` hid a failing exit code, so the panel showed Passed.
+  - GLM went in an endless loop over resends without thinking.
+  - The lost and empty notes alternated, for 183 resends.
+- **GLM 5.3 Flash on the Experiential gateway:** replies end with finish "length" at ~50 of 32,768 tokens, and the tool call is lost (the request's `max_tokens` was checked in the log). This is on the provider's side. SHIELD re-asks once and then says the provider keeps cutting replies short. DeepSeek and Gemini are not affected, and GLM still stalls on shell-heavy tasks sometimes.
+- **Bonsai 2 27B (local):** checked after the prompt changes. It did a two-bug task in 59 s with 4 tools, followed the answer style, and Instant turns thinking off.
+
+**Unit tests:** 1,553 passing at the end of #69's work.
+
+**Harness notes:**
+
+- Kill the test window only with `tmp/ui-check/kill-window.sh`. A `pkill -f`/`grep` pattern on the same Bash line as the window's flags matches your own shell and kills it.
+- `tsc` covers `src` only; type-check `electron` with `tmp/tsconfig.electron-check.json`.
+- GitHub CI was removed (#69); run `npm run ci` locally before each commit.
 
 ## Update — 2026-11-07 → 09: growing-project test and its fixes (branch `test/growing-project`, start here)
 
