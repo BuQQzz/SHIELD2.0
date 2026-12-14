@@ -1,6 +1,6 @@
 # SHIELD — Session Handoff
 
-**Last session:** 2026-12-13 → 14 (Windows): Code mode on the phone, PRs #80 to #83, and model profiles with the 300-line splits, PRs #85 to #100; see the first two updates. Before that, 2026-12-09 → 12: SHIELD for Android, released in v0.5.0 to v0.5.2; see the Android section. Before that, 2026-11-07 → 09 on Linux (`test/growing-project`, stacked on `feat/agent-native-tools` → `feat/qwen38-native-history` → PR #56): the design thread with Astra, native tools for team agents, and a 20-step growing-project test with fixes, see the first update. Before that, 2026-11-04 → 06 (`fix/qwen38-8gb`, `feat/qwen38-native-history`): Qwen3.8 27B on the 8 GB card and native tool history. Before that, 2026-11-03 on Windows (`main`): a declutter pass. PR #49 removed unused files and packages; the docs pass moved finished plans, research and old feature write-ups to [archive/](./archive/). Before that, 2026-10-30 → 11-02 (PRs #47, #48), 2026-10-30 (PR #46), 2026-10-27 → 30 on Linux and 2026-10-26 → 29 on Windows.
+**Last session:** 2026-12-13 → 14 (Windows): Code mode on the phone, PRs #80 to #83, tested end to end on the Pixel; and model profiles with the 300-line splits, PRs #85 to #100; see the first two updates. Before that, 2026-12-09 → 12: SHIELD for Android, released in v0.5.0 to v0.5.2; see the Android section. Before that, 2026-11-07 → 09 on Linux (`test/growing-project`, stacked on `feat/agent-native-tools` → `feat/qwen38-native-history` → PR #56): the design thread with Astra, native tools for team agents, and a 20-step growing-project test with fixes, see the first update. Before that, 2026-11-04 → 06 (`fix/qwen38-8gb`, `feat/qwen38-native-history`): Qwen3.8 27B on the 8 GB card and native tool history. Before that, 2026-11-03 on Windows (`main`): a declutter pass. PR #49 removed unused files and packages; the docs pass moved finished plans, research and old feature write-ups to [archive/](./archive/). Before that, 2026-10-30 → 11-02 (PRs #47, #48), 2026-10-30 (PR #46), 2026-10-27 → 30 on Linux and 2026-10-26 → 29 on Windows.
 **Branches (2026-11-03):** `main` is the only long-lived branch.
 **Tests:** 1394 passing, 7 skipped (2026-11-09); run `npx vitest run`, `npx tsc --noEmit`. `prettier --check` flags `src/components/ui/button.tsx` and `scripts/bench/mcp.ts`, already unformatted: do not run `prettier --write` over whole folders.
 
@@ -12,16 +12,16 @@ Read this first: the updates below, newest first, then [SHIELD_AGENT_ARCHITECTUR
 
 Run SHIELD Code on the PC from the phone: start sessions in project folders, continue them, approve and stop, from anywhere on Tailscale. Plan file: Phase 5 in the tracker doc. Team stays on the desktop for now.
 
-**PRs (stacked, drafts, none merged):**
+**PRs (merged 2026-12-14, in order):**
 
 | PR  | Branch                    | Base                      | What                                                                                                                                                                                                                                   |
 | --- | ------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | #80 | `feat/phone-code`         | `main`                    | Protocol (additive, still v0) and desktop: `kind`/`projectId`/`folder` on chats, `projects.list`, `folders.browse`, `chat.send` for a new code session, `chat.plan`, `welcome.pc.code`; the bridge waits for `folderReady`. CI passed. |
 | #81 | `feat/phone-code-android` | `feat/phone-code`         | Android data layer: protocol types, `ChatState` kind/folder/plan, `ShieldViewModel` sessions/projects/folders, `ChatCache` per kind.                                                                                                   |
 | #82 | `feat/phone-code-ui`      | `feat/phone-code-android` | Android UI: the Chat/Code switch, session list, New session sheet, folder browser, folder chip, plan card.                                                                                                                             |
-| —   | `feat/phone-code-docs`    | `feat/phone-code-ui`      | These docs.                                                                                                                                                                                                                            |
+| #83 | `feat/phone-code-docs`    | `feat/phone-code-ui`      | These docs.                                                                                                                                                                                                                            |
 
-CI runs only on PRs against `main`, so #81 and #82 get CI once retargeted after #80 merges. Merge in order.
+CI runs only on PRs against `main`, so each was retargeted to `main` once its parent merged. #80 also split `GatewayServer`, `protocol.ts`, `gatewayHandlers` and `usePhoneBridge` to pass the strict size check (#100).
 
 **How it works:**
 
@@ -32,11 +32,25 @@ CI runs only on PRs against `main`, so #81 and #82 get CI once retargeted after 
 
 **Tested on the OnePlus (2026-12-13, dev app from the `SHIELD-android` folder, Gemma 4 12B):** the switch, the project list, the folder browser (Home, drives, project folders, Up, Use this folder), starting a session in team-advanced (chip, greeting, the PC created the session in that folder). The first code turn was refused: with Gemma at 8K, SHIELD's instructions plus the connected services' tools take about 5,600 of 8,192 tokens. Not yet tested end to end: a full code turn with file tools, an approved write, Stop, a session in a browsed folder, the desktop's Code view showing it, and the Pixel on LTE.
 
+**Tested on the Pixel (2026-12-14, dev app from `SHIELD-android` at `303f2eb`, Bonsai 2.5 27B at 64K with MTP, release APK built from `main`):**
+
+- **Connection:** the Pixel connected over Tailscale (100.76.33.40). Whether it was on LTE or Wi-Fi isn't in the log.
+- **A full code turn:** a session in `EXPERIMENT` ran "can you enhance the current visualizer?" for 30 rounds and 58 tool calls in Auto mode, at 60-90 tok/s, with no errors in the log. It edited `script.js`, `index.html`, `style.css` and `UPDATE.md`. SHIELD's "you changed `script.js` but never ran it" reminder made it write and run a test.
+- **An approval:** Auto mode stopped at `filesystem.delete_file` to delete its own test file. The turn waited an hour, until it was approved, then finished. The log doesn't show whether the approval came from the phone or the PC.
+- **Disconnect:** the Pixel disconnected after the turn ended, most likely when the app went to the background.
+- **The model's work:** checked in the browser with a generated 120 BPM loop. Playback and the new modes work, but its beat detection never fires.
+  - It averages the bottom 20% of the bins (up to about 4 kHz), which flattens a kick.
+  - It needs 1.5 times the recent average on byte values that are already in dB.
+  - Its own test faked bass jumping from silence, so it passed anyway.
+  - One reply hit the 8,192-token output limit (about two minutes).
+
+**Still to test:** Stop from the phone, the desktop's Code view for a phone session, the OnePlus with the new debug build (installed 2026-12-14 over USB), and a turn known to be on LTE.
+
 **Next:**
 
-1. Make room for a code turn: a bigger context (16K may spill Gemma to RAM on 12 GB) or fewer connectors, then finish the end-to-end list above on both phones.
+1. Finish the "Still to test" list above. Bonsai 2.5 at 64K has room for a code turn; Gemma at 8K doesn't.
 2. Run the macrobenchmarks for the drawer and the switch.
-3. Merge #80 → #81 → #82 → docs with the user's approval, then release.
+3. Release: bump `versionCode` (still 4, `0.5.2`) and attach a signed APK.
 4. Maybe: let code sessions show on the phone even with Share chats off (today they follow it, like chats).
 
 **Things that cost time:**
