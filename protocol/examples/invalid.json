@@ -104,5 +104,36 @@
   {
     "name": "auth.proof that isn't hex",
     "message": { "type": "auth.proof", "proof": "not-a-proof" }
+  },
+  {
+    "name": "chats.list of an unknown kind",
+    "message": { "type": "chats.list", "requestId": "r1", "kind": "task" }
+  },
+  {
+    "name": "folders.browse with an empty path",
+    "message": { "type": "folders.browse", "requestId": "r1", "path": "" }
+  },
+  {
+    "name": "folders item without a path",
+    "message": {
+      "type": "folders",
+      "requestId": "r1",
+      "items": [{ "name": "site" }]
+    }
+  },
+  {
+    "name": "plan step with an unknown status",
+    "message": {
+      "type": "chat",
+      "requestId": "r1",
+      "chat": {
+        "id": "c",
+        "title": "t",
+        "updatedAt": "2026-12-13T18:02:00-05:00",
+        "origin": "phone"
+      },
+      "messages": [],
+      "plan": { "steps": [{ "step": "x", "status": "done" }] }
+    }
   }
 ]

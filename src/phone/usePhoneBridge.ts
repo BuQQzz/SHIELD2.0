@@ -7,6 +7,10 @@
  *
  * One turn at a time across desktop and phone: a phone message while
  * anything runs gets "busy".
+ *
+ * A code session's message waits until the session's folder is in effect
+ * (folderReady), like the desktop composer, so its tools never run in the
+ * folder of the session open before it.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
@@ -25,6 +29,8 @@ import {
 import type { SavedMessage } from "./chatView";
 
 const FLUSH_MS = 50;
+/** How long a send waits for its chat to open and its folder to apply */
+const OPEN_TIMEOUT_MS = 30_000;
 /** Remembered clientMessageIds, so a resend after a reconnect runs once */
 const SEEN_MAX = 200;
 
@@ -35,6 +41,8 @@ export interface PhoneBridgeProps {
   runningTool: { tool: string; target?: string } | null;
   pendingRequest: PendingApproval | null;
   conversation: { id: string; title: string; messageCount: number } | null;
+  /** The open conversation can take a message: a code session's folder is in effect */
+  folderReady: boolean;
   isModelLoaded: boolean;
   isModelLoading: boolean;
   model: { id: string; name: string; remote?: boolean } | null;
@@ -58,7 +66,12 @@ export interface PhoneBridgeProps {
   approve: () => void;
   deny: () => void;
   openChat: (id: string) => Promise<void>;
-  newChat: () => void;
+  newChat: (projectId?: string) => void;
+  /**
+   * Opens a new code session in folder, or in the project's folder. Null once
+   * it is opening; otherwise why it can't, in plain words.
+   */
+  newSession: (folder?: string, projectId?: string) => Promise<string | null>;
   markPhoneChat: () => void;
   setPermissionMode: (mode: PermissionMode) => Promise<void>;
 }
@@ -126,6 +139,33 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
         connectionId
       ),
     [reply]
+  );
+
+  // A send whose chat never opens, or whose folder never applies, fails
+  // instead of holding every later message as busy
+  const waitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hold = useCallback(
+    (pending: PendingSend) => {
+      pendingSend.current = pending;
+      if (waitTimer.current) clearTimeout(waitTimer.current);
+      waitTimer.current = setTimeout(() => {
+        if (pendingSend.current !== pending) return;
+        pendingSend.current = null;
+        fail(
+          pending.connectionId,
+          "internal",
+          "The desktop couldn't open that session's folder. Check SHIELD on the PC.",
+          pending.frame.requestId
+        );
+      }, OPEN_TIMEOUT_MS);
+    },
+    [fail]
+  );
+  useEffect(
+    () => () => {
+      if (waitTimer.current) clearTimeout(waitTimer.current);
+    },
+    []
   );
 
   const snapshot = useCallback((): TurnSnapshot | null => {
@@ -217,9 +257,10 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
   // send (and the model's history) belong to that chat
   const conversationId = props.conversation?.id;
   const messageCount = props.conversation?.messageCount ?? 0;
+  const folderReady = props.folderReady;
   useEffect(() => {
     const pending = pendingSend.current;
-    if (!pending || !conversationId) return;
+    if (!pending || !conversationId || !folderReady) return;
     const t = pending.target;
     const ready =
       typeof t === "string"
@@ -229,7 +270,7 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
     pendingSend.current = null;
     if (typeof t !== "string") latest.current.markPhoneChat();
     void run(pending);
-  }, [conversationId, messageCount, run]);
+  }, [conversationId, messageCount, folderReady, run]);
 
   // ── Requests from the phone ─────────────────────────────────────────────
 
@@ -266,7 +307,7 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
           ];
           const current = p.conversation?.id;
           if (frame.chatId) {
-            pendingSend.current = { frame, connectionId, target: frame.chatId };
+            hold({ frame, connectionId, target: frame.chatId });
             if (current !== frame.chatId) {
               try {
                 await p.openChat(frame.chatId);
@@ -279,18 +320,25 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
                   frame.requestId
                 );
               }
-            } else {
+            } else if (p.folderReady) {
               // Already open: the effect won't fire, so start here
               pendingSend.current = null;
               void run({ frame, connectionId, target: frame.chatId });
             }
+            // Open with its folder still applying: the effect starts it once ready
           } else {
-            pendingSend.current = {
-              frame,
-              connectionId,
-              target: { newAfter: current },
-            };
-            p.newChat();
+            hold({ frame, connectionId, target: { newAfter: current } });
+            if (frame.kind === "code") {
+              const why = await p
+                .newSession(frame.folder, frame.projectId)
+                .catch(() => "The session didn't start on the desktop.");
+              if (why) {
+                pendingSend.current = null;
+                return fail(connectionId, "not_found", why, frame.requestId);
+              }
+            } else {
+              p.newChat(frame.projectId);
+            }
           }
           return;
         }
@@ -394,7 +442,7 @@ export function usePhoneBridge(props: PhoneBridgeProps) {
           return;
       }
     },
-    [fail, reply, run]
+    [fail, hold, reply, run]
   );
 
   useEffect(() => {

@@ -7,10 +7,12 @@ import path from "path";
 import { app, ipcMain, powerSaveBlocker, type BrowserWindow } from "electron";
 import QRCode from "qrcode";
 import { ConversationStorageService } from "../services/ConversationStorageService.js";
+import { ProjectStorageService } from "../services/ProjectStorageService.js";
 import { GatewayServer, type RendererState } from "../gateway/GatewayServer.js";
 import { PairingStore } from "../gateway/pairing.js";
 import { localAddresses, wakeMacs } from "../gateway/network.js";
 import { TailscaleWatcher, type TailscaleState } from "../gateway/tailscale.js";
+import { browseFolders, windowsDrives } from "../gateway/folders.js";
 import type {
   ChatGet,
   ChatsList,
@@ -18,7 +20,9 @@ import type {
   PhoneFrame,
 } from "../gateway/protocol.js";
 import {
+  listedFor,
   toChatSummary,
+  toPhonePlan,
   toPhoneMessages,
   type SavedMessage,
 } from "../../src/phone/chatView.js";
@@ -53,12 +57,13 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
     path.join(app.getPath("userData"), "phone-gateway.json")
   );
   const storage = new ConversationStorageService();
+  const projects = new ProjectStorageService(
+    path.join(app.getPath("userData"), "projects.json")
+  );
   /** The renderer's bridge is mounted and listening */
   let rendererReady = false;
   let awake: number | null = null;
   const tailscale = new TailscaleWatcher();
-
-  const isChat = (kind: string | undefined) => !kind || kind === "chat";
 
   /** A one-time pairing link and QR code: this PC's home address (or the one asked for), with Tailscale as the alternative */
   const createPairing = async (address?: string) => {
@@ -117,7 +122,7 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
       const { conversations } = await storage.listConversations();
       const q = req.query?.trim().toLowerCase();
       const items = conversations
-        .filter((c) => isChat(c.kind) && !c.projectId)
+        .filter((c) => listedFor(req, c))
         .filter((c) => syncChats || c.origin === "phone")
         .filter(
           (c) =>
@@ -166,11 +171,49 @@ export function registerGatewayHandlers(getWindow: () => BrowserWindow | null) {
           updatedAt: conv.updatedAt,
           origin: conv.origin,
           permissionMode: conv.permissionMode,
+          kind: conv.kind,
+          projectId: conv.projectId,
+          folder: conv.folder,
           preview: lastReply?.text,
         }),
         messages,
+        ...(conv.kind === "code" && toPhonePlan(conv.plan)
+          ? { plan: toPhonePlan(conv.plan) }
+          : {}),
       };
     },
+    listProjects: async (requestId: string): Promise<PcFrame> => ({
+      type: "projects",
+      requestId,
+      items: (await projects.list())
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          ...(p.folder ? { folder: p.folder } : {}),
+        }))
+        .sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+        ),
+    }),
+    browseFolders: (req) =>
+      browseFolders(req, async () => {
+        // Projects first, then the folders of recent sessions
+        const known: { name: string; path: string }[] = [];
+        for (const p of await projects.list())
+          if (p.folder) known.push({ name: p.name, path: p.folder });
+        const { conversations } = await storage.listConversations();
+        for (const c of conversations)
+          if (c.kind === "code" && c.folder)
+            known.push({
+              name: path.basename(c.folder) || c.folder,
+              path: c.folder,
+            });
+        return {
+          home: os.homedir(),
+          drives: process.platform === "win32" ? await windowsDrives() : [],
+          known: known.slice(0, 30),
+        };
+      }),
     createInvite: () => createPairing(),
   });
 

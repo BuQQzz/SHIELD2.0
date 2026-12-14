@@ -19,6 +19,7 @@ import type {
   ChatGet,
   ChatsList,
   ErrorCode,
+  FoldersBrowse,
   Frame,
   ModelState,
   PcFrame,
@@ -79,6 +80,9 @@ export interface GatewayHost {
   toRenderer: (frame: PhoneFrame, connectionId: string) => boolean;
   listChats: (req: ChatsList, syncChats: boolean) => Promise<PcFrame>;
   getChat: (req: ChatGet) => Promise<PcFrame>;
+  /** Projects and folder browsing for code sessions; a host without them has no Code */
+  listProjects?: (requestId: string) => Promise<PcFrame>;
+  browseFolders?: (req: FoldersBrowse) => Promise<PcFrame>;
   /** A one-time pairing link and QR code, for a paired phone to show another device */
   createInvite?: () => Promise<
     { uri: string; qr: string; expiresAt: number } | { error: string }
@@ -326,6 +330,9 @@ export class GatewayServer {
         appVersion: this.host.appVersion,
         wakeMacs: this.host.wakeMacs(),
         ...(this.host.addresses ? { addresses: this.host.addresses() } : {}),
+        ...(this.host.listProjects && this.host.browseFolders
+          ? { code: true }
+          : {}),
       },
       settings: this.settings(config.syncChats),
       model: this.state.model,
@@ -425,6 +432,25 @@ export class GatewayServer {
           client,
           await this.safely(f.requestId, () => this.host.getChat(f))
         );
+      case "projects.list":
+      case "folders.browse": {
+        const { listProjects, browseFolders } = this.host;
+        if (!listProjects || !browseFolders)
+          return this.fail(
+            client,
+            "bad_request",
+            "Update SHIELD on the PC to use Code from the phone.",
+            f.requestId
+          );
+        return this.sendTo(
+          client,
+          await this.safely(f.requestId, () =>
+            f.type === "projects.list"
+              ? listProjects(f.requestId)
+              : browseFolders(f)
+          )
+        );
+      }
       case "pair.invite": {
         const invite = await this.host.createInvite?.().catch(() => undefined);
         if (!invite || "error" in invite) {

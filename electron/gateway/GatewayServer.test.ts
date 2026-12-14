@@ -19,7 +19,7 @@ afterEach(async () => {
     fs.rmSync(d, { recursive: true, force: true });
 });
 
-function setup(rendererOpen = true) {
+function setup(rendererOpen = true, code = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shield-gw-"));
   dirs.push(dir);
   const store = new PairingStore(path.join(dir, "gw.json"));
@@ -46,6 +46,21 @@ function setup(rendererOpen = true) {
       code: "not_found",
       message: "gone",
     }),
+    ...(code
+      ? {
+          listProjects: async (requestId: string) => ({
+            type: "projects" as const,
+            requestId,
+            items: [{ id: "proj-1", name: "site", folder: "C:\\site" }],
+          }),
+          browseFolders: async (req: { requestId: string; path?: string }) => ({
+            type: "folders" as const,
+            requestId: req.requestId,
+            ...(req.path ? { path: req.path } : {}),
+            items: [{ name: "src", path: "C:\\site\\src" }],
+          }),
+        }
+      : {}),
     createInvite: async () => {
       const { token, expiresAt } = store.createPairingToken();
       return {
@@ -134,6 +149,53 @@ describe("GatewayServer", () => {
     c.ws.send(JSON.stringify({ type: "ping", requestId: "p1" }));
     expect(await c.next()).toEqual({ type: "pong", requestId: "p1" });
     expect(server.status(PORT).connected).toHaveLength(1);
+    c.ws.close();
+  });
+
+  it("lists projects and folders for Code, and says so in welcome", async () => {
+    const { store, server, toRenderer } = setup(true, true);
+    await server.start(PORT);
+    const { token } = store.createPairingToken();
+    const c = await connect();
+    c.ws.send(hello(token));
+    expect(await c.next()).toMatchObject({ pc: { code: true } });
+    c.ws.send(JSON.stringify({ type: "projects.list", requestId: "r1" }));
+    expect(await c.next()).toEqual({
+      type: "projects",
+      requestId: "r1",
+      items: [{ id: "proj-1", name: "site", folder: "C:\\site" }],
+    });
+    c.ws.send(
+      JSON.stringify({
+        type: "folders.browse",
+        requestId: "r2",
+        path: "C:\\site",
+      })
+    );
+    expect(await c.next()).toMatchObject({
+      type: "folders",
+      requestId: "r2",
+      path: "C:\\site",
+    });
+    // Answered here, never by the renderer
+    expect(toRenderer).toHaveLength(0);
+    c.ws.close();
+  });
+
+  it("tells a phone a desktop without Code can't list projects", async () => {
+    const { store, server } = setup();
+    await server.start(PORT);
+    const { token } = store.createPairingToken();
+    const c = await connect();
+    c.ws.send(hello(token));
+    const welcome = (await c.next()) as { pc: Record<string, unknown> };
+    expect(welcome.pc.code).toBeUndefined();
+    c.ws.send(JSON.stringify({ type: "projects.list", requestId: "r1" }));
+    expect(await c.next()).toMatchObject({
+      type: "error",
+      requestId: "r1",
+      code: "bad_request",
+    });
     c.ws.close();
   });
 

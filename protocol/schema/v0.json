@@ -17,6 +17,8 @@
     { "$ref": "#/$defs/settingsSet" },
     { "$ref": "#/$defs/chatModeSet" },
     { "$ref": "#/$defs/pairInvite" },
+    { "$ref": "#/$defs/projectsList" },
+    { "$ref": "#/$defs/foldersBrowse" },
 
     { "$ref": "#/$defs/authProof" },
     { "$ref": "#/$defs/welcome" },
@@ -35,7 +37,9 @@
     { "$ref": "#/$defs/turnEnded" },
     { "$ref": "#/$defs/models" },
     { "$ref": "#/$defs/modelStatus" },
-    { "$ref": "#/$defs/settings" }
+    { "$ref": "#/$defs/settings" },
+    { "$ref": "#/$defs/projects" },
+    { "$ref": "#/$defs/folders" }
   ],
   "$defs": {
     "id": {
@@ -61,6 +65,53 @@
       "enum": ["phone", "desktop"],
       "description": "Where the chat was started."
     },
+    "chatKind": {
+      "enum": ["chat", "code"],
+      "description": "chat: plain conversation. code: a session in a folder on the PC, with the file tools. Absent means chat."
+    },
+    "folderPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "description": "An absolute folder path on the PC, spelled the PC's way, e.g. C:\\Users\\me\\Projects\\site."
+    },
+    "plan": {
+      "type": "object",
+      "required": ["steps"],
+      "additionalProperties": false,
+      "description": "A code session's checklist, as the model or the desktop user last left it. Read-only on the phone.",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["step", "status"],
+            "additionalProperties": false,
+            "properties": {
+              "step": { "type": "string" },
+              "status": { "enum": ["pending", "in_progress", "completed"] }
+            }
+          }
+        },
+        "note": {
+          "type": "string",
+          "description": "One line on where things stand."
+        }
+      }
+    },
+    "projectSummary": {
+      "type": "object",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string" },
+        "folder": {
+          "$ref": "#/$defs/folderPath",
+          "description": "Where the project's code sessions start. Absent: none picked yet."
+        }
+      }
+    },
 
     "chatSummary": {
       "type": "object",
@@ -80,6 +131,15 @@
         "permissionMode": {
           "$ref": "#/$defs/permissionMode",
           "description": "This chat's mode. Absent: the chat predates per-chat modes and uses settings.permissionMode."
+        },
+        "kind": { "$ref": "#/$defs/chatKind" },
+        "projectId": {
+          "$ref": "#/$defs/id",
+          "description": "The project it belongs to, if any."
+        },
+        "folder": {
+          "$ref": "#/$defs/folderPath",
+          "description": "A code session's folder."
         }
       }
     },
@@ -247,6 +307,14 @@
         "query": {
           "type": "string",
           "description": "Search text; omit for recent chats."
+        },
+        "kind": {
+          "$ref": "#/$defs/chatKind",
+          "description": "Which view's list: chats (including those in projects) or code sessions. Omit for what phones before Code got: chats outside any project."
+        },
+        "projectId": {
+          "$ref": "#/$defs/id",
+          "description": "Only this project's chats or sessions."
         }
       }
     },
@@ -281,6 +349,18 @@
         "permissionMode": {
           "$ref": "#/$defs/permissionMode",
           "description": "The chat's mode, set before the turn runs. For a new chat, the one picked in its empty composer."
+        },
+        "kind": {
+          "$ref": "#/$defs/chatKind",
+          "description": "With no chatId: code starts a new code session, in folder or in the project's folder. Ignored with a chatId."
+        },
+        "folder": {
+          "$ref": "#/$defs/folderPath",
+          "description": "A new code session's folder. A folder outside every project becomes a new project named after it."
+        },
+        "projectId": {
+          "$ref": "#/$defs/id",
+          "description": "A new chat or code session's project. For code, its folder is used when folder is omitted."
         }
       }
     },
@@ -363,6 +443,30 @@
         "requestId": { "$ref": "#/$defs/requestId" }
       }
     },
+    "projectsList": {
+      "description": "Phone -> PC. Answered by projects.",
+      "type": "object",
+      "required": ["type", "requestId"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "projects.list" },
+        "requestId": { "$ref": "#/$defs/requestId" }
+      }
+    },
+    "foldersBrowse": {
+      "description": "Phone -> PC. Lists the folders inside path, to pick one for a new code session. Answered by folders. Folder names only, never files.",
+      "type": "object",
+      "required": ["type", "requestId"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "folders.browse" },
+        "requestId": { "$ref": "#/$defs/requestId" },
+        "path": {
+          "$ref": "#/$defs/folderPath",
+          "description": "Omit for the starting points: the home folder, the drives, and the folders of projects and sessions."
+        }
+      }
+    },
 
     "welcome": {
       "description": "PC -> phone. Answers a valid hello. A bad token gets error unauthorized and the socket closes.",
@@ -395,6 +499,10 @@
                 "lan": { "type": "array", "items": { "type": "string" } },
                 "tailscale": { "type": "array", "items": { "type": "string" } }
               }
+            },
+            "code": {
+              "type": "boolean",
+              "description": "True: this PC lists and starts code sessions (chats.list kind, projects.list, folders.browse, chat.send kind code). Absent: a desktop from before Code on the phone."
             }
           }
         },
@@ -470,7 +578,55 @@
         "type": { "const": "chat" },
         "requestId": { "$ref": "#/$defs/requestId" },
         "chat": { "$ref": "#/$defs/chatSummary" },
-        "messages": { "type": "array", "items": { "$ref": "#/$defs/message" } }
+        "messages": { "type": "array", "items": { "$ref": "#/$defs/message" } },
+        "plan": { "$ref": "#/$defs/plan" }
+      }
+    },
+    "projects": {
+      "type": "object",
+      "required": ["type", "requestId", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "projects" },
+        "requestId": { "$ref": "#/$defs/requestId" },
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/projectSummary" }
+        }
+      }
+    },
+    "folders": {
+      "description": "PC -> phone. Answers folders.browse. A folder that can't be read gets error not_found.",
+      "type": "object",
+      "required": ["type", "requestId", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "folders" },
+        "requestId": { "$ref": "#/$defs/requestId" },
+        "path": {
+          "$ref": "#/$defs/folderPath",
+          "description": "The folder listed. Absent: the starting points."
+        },
+        "parent": {
+          "$ref": "#/$defs/folderPath",
+          "description": "The folder above it. Absent at a drive or the starting points."
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "path"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "path": { "$ref": "#/$defs/folderPath" }
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when there were more folders than were sent."
+        }
       }
     },
     "turnStarted": {

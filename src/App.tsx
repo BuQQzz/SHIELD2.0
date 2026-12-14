@@ -720,8 +720,33 @@ function App() {
     stop: handleStopGenerating,
     approve: () => void handleApprove(false),
     deny: handleDeny,
-    openChat: loadConversation,
-    newChat: () => handleNewChat(),
+    folderReady,
+    // The desktop shows what the phone opened, in its own view
+    openChat: async (id) => {
+      await loadConversation(id);
+      const open = useConversationStore.getState().currentConversation;
+      if (open?.id === id) setActiveView(kindOf(open));
+    },
+    // The new chat and the view change in one update (see handleNewSession)
+    newChat: (projectId) => {
+      handleNewChat(projectId);
+      setActiveView("chat");
+    },
+    newSession: async (folder, projectId) => {
+      const store = useProjectStore.getState();
+      await store.loadProjects();
+      const { projects } = useProjectStore.getState();
+      let project = projectId
+        ? projects.find((p) => p.id === projectId)
+        : projects.find((p) => sameFolder(p.folder, folder));
+      if (projectId && !project) return "That project isn't on the PC anymore.";
+      const dir = folder ?? project?.folder;
+      if (!dir) return "Pick a folder for the session.";
+      // A folder outside every project becomes one, as New project does here
+      project ??= (await store.createProject("", dir)) ?? undefined;
+      await handleNewSession(project?.id, dir);
+      return null;
+    },
     markPhoneChat: () => updateConversation({ origin: "phone" }),
     setPermissionMode: async (mode) => {
       const { settings: current, updateSettings } = useSettingsStore.getState();
@@ -820,9 +845,9 @@ function App() {
 
   // A new Code session starts in a folder the user picks - or in its
   // project's folder, without asking; a project without one takes the
-  // folder picked for its first session
+  // folder picked for its first session. The phone passes its folder.
   const handleNewSession = useCallback(
-    async (projectId?: string) => {
+    async (projectId?: string, given?: string) => {
       // No project picked: stay in the open code session's folder. Asking for
       // a folder every time opened a picker that was easy to miss, and the
       // button seemed to do nothing (2026-12-11)
@@ -839,6 +864,7 @@ function App() {
               .projects.find((p) => p.id === (projectId ?? here?.projectId))
           : undefined;
       const folder =
+        given ??
         project?.folder ??
         here?.folder ??
         (await window.electronAPI.mcp.chooseWorkspace());
@@ -868,6 +894,9 @@ function App() {
           ? currentConversation?.teamOverride
           : undefined,
       });
+      // In the same update as the new session, so the view's effect never
+      // sees Code view with a chat open (or the reverse) and opens another
+      setActiveView("code");
       setMessages([]);
       await clearHistory();
     },
@@ -877,6 +906,7 @@ function App() {
       createNewConversation,
       currentModelId,
       clearHistory,
+      setActiveView,
     ]
   );
 

@@ -10,6 +10,8 @@ export const PROTOCOL_VERSION = 0;
 export type PermissionMode = "ask" | "auto" | "plan" | "readonly";
 export type ChatOrigin = "phone" | "desktop";
 export type ToolState = "running" | "done" | "failed" | "denied";
+/** chat: plain conversation. code: a session in a folder on the PC, with the file tools */
+export type ChatKind = "chat" | "code";
 
 export interface ChatSummary {
   id: string;
@@ -21,6 +23,23 @@ export interface ChatSummary {
   pinned?: boolean;
   /** This chat's mode; absent in chats from before per-chat modes (use the default) */
   permissionMode?: PermissionMode;
+  /** Absent means chat */
+  kind?: ChatKind;
+  projectId?: string;
+  /** A code session's folder */
+  folder?: string;
+}
+
+/** A code session's checklist; read-only on the phone */
+export interface PhonePlan {
+  steps: { step: string; status: "pending" | "in_progress" | "completed" }[];
+  note?: string;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  folder?: string;
 }
 
 export interface ToolSummary {
@@ -97,6 +116,9 @@ export interface ChatsList {
   cursor?: string;
   limit?: number;
   query?: string;
+  /** Omit for what phones before Code got: chats outside any project */
+  kind?: ChatKind;
+  projectId?: string;
 }
 export interface ChatGet {
   type: "chat.get";
@@ -113,6 +135,12 @@ export interface ChatSend {
   clientMessageId: string;
   /** The chat's mode, set before the turn runs */
   permissionMode?: PermissionMode;
+  /** With no chatId: code starts a new code session */
+  kind?: ChatKind;
+  /** A new code session's folder */
+  folder?: string;
+  /** A new chat or session's project; for code, its folder when folder is omitted */
+  projectId?: string;
 }
 export interface TurnStop {
   type: "turn.stop";
@@ -149,6 +177,17 @@ export interface PairInvite {
   type: "pair.invite";
   requestId: string;
 }
+/** Answered by projects */
+export interface ProjectsList {
+  type: "projects.list";
+  requestId: string;
+}
+/** The folders inside path (omit for the starting points); answered by folders */
+export interface FoldersBrowse {
+  type: "folders.browse";
+  requestId: string;
+  path?: string;
+}
 
 // ── PC → phone ──────────────────────────────────────────────────────────
 
@@ -172,6 +211,8 @@ export interface Welcome {
     wakeMacs?: string[];
     /** Where the phone can reach this PC now, best first */
     addresses?: { lan?: string[]; tailscale?: string[] };
+    /** Lists and starts code sessions */
+    code?: boolean;
   };
   settings: SettingsValues;
   model: ModelState;
@@ -202,6 +243,7 @@ export interface Chat {
   requestId: string;
   chat: ChatSummary;
   messages: Message[];
+  plan?: PhonePlan;
 }
 export interface TurnStarted {
   type: "turn.started";
@@ -272,6 +314,21 @@ export interface ChatMode {
   chatId: string;
   permissionMode: PermissionMode;
 }
+export interface Projects {
+  type: "projects";
+  requestId: string;
+  items: ProjectSummary[];
+}
+/** Folders only, never files */
+export interface Folders {
+  type: "folders";
+  requestId: string;
+  /** Absent: the starting points */
+  path?: string;
+  parent?: string;
+  items: { name: string; path: string }[];
+  truncated?: boolean;
+}
 /** A one-time pairing link and its QR code (PNG data URL), for another device */
 export interface PairCode {
   type: "pair.code";
@@ -295,6 +352,8 @@ export type PhoneFrame =
   | SettingsSet
   | ChatModeSet
   | PairInvite
+  | ProjectsList
+  | FoldersBrowse
   | Pong;
 
 export type PcFrame =
@@ -316,7 +375,9 @@ export type PcFrame =
   | ModelStatus
   | Settings
   | ChatMode
-  | PairCode;
+  | PairCode
+  | Projects
+  | Folders;
 
 export type Frame = PhoneFrame | PcFrame;
 
@@ -353,4 +414,8 @@ export const FRAME_TYPES = [
   "chat.mode",
   "pair.invite",
   "pair.code",
+  "projects.list",
+  "projects",
+  "folders.browse",
+  "folders",
 ] as const satisfies readonly Frame["type"][];
