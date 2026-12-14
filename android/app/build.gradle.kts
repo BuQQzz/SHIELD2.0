@@ -54,6 +54,17 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
+        // Release code for the :benchmark module: shrunk and optimised like
+        // release, but debug-signed and profileable. Its own app id, so it
+        // installs beside the real app and never touches its pairing.
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".bench"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            isProfileable = true
+            proguardFiles("benchmark-rules.pro")
+        }
     }
 
     buildFeatures {
@@ -97,6 +108,8 @@ dependencies {
     implementation(libs.graphics.shapes)
     implementation(libs.markdown.m3)
     implementation(libs.markdown.code)
+    // Installs the baseline profile (src/main/baseline-prof.txt) on sideloaded APKs too
+    implementation(libs.profileinstaller)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
