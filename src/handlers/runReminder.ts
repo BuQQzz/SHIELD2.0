@@ -33,7 +33,7 @@ export function changedCodeFile(
 
 /** A test runner: running it counts as running every changed file */
 const TEST_RUNNER =
-  /\b(pytest|unittest|vitest|jest|mocha|npm\s+(run\s+)?test|yarn\s+test|pnpm\s+test|go\s+test|cargo\s+(test|run)|go\s+run|deno\s+test|bun\s+test|make\s+test)\b/;
+  /\b(pytest|unittest|vitest|jest|mocha|npm\s+(run\s+)?test|yarn\s+test|pnpm\s+test|node\s+--test(?!-)|go\s+test|cargo\s+(test|run)|go\s+run|deno\s+test|bun\s+test|make\s+test)\b/;
 /** Runs a program, as opposed to reading or searching it */
 const INTERPRETER =
   /(^|[\s;&|(`])(python3?|py|node|deno|bun|ruby|php|perl|bash|sh|zsh|pwsh|lua|tsx|ts-node)(\s|$)|(^|[\s;&|(])\.\/[\w.-]+/;

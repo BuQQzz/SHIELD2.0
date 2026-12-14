@@ -3,6 +3,8 @@ import {
   describeSampling,
   effectiveSampling,
   samplingFromGguf,
+  TOOL_TEMPERATURE_CAP,
+  toolTemperatureCap,
 } from "./modelSampling";
 
 const user = { temperature: 0.21, topK: 50, topP: 0.95, repeatPenalty: 1.1 };
@@ -80,6 +82,19 @@ describe("effectiveSampling with tools", () => {
         { toolsAvailable: true }
       ).temperature
     ).toBe(0.3);
+  });
+
+  it("uses the model's own cap when its profile sets one", () => {
+    const capped = (toolTemperatureCap: number) =>
+      effectiveSampling(
+        user,
+        { ...gemma, toolTemperatureCap },
+        { toolsAvailable: true }
+      ).temperature;
+    expect(capped(0.7)).toBe(0.7);
+    expect(capped(0.2)).toBe(0.2);
+    expect(toolTemperatureCap({ toolTemperatureCap: 0.7 })).toBe(0.7);
+    expect(toolTemperatureCap(null)).toBe(TOOL_TEMPERATURE_CAP);
   });
 
   it("never caps the user's own temperature", () => {

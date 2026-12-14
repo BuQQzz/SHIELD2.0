@@ -7,6 +7,11 @@ export interface ModelSettings {
   contextLength: number;
   /** Context size chosen per library model id; absent = recommended */
   contextByModel?: Record<string, number>;
+  /**
+   * Models the user runs without speculative decoding (Library › context
+   * menu), for the GPU memory it takes
+   */
+  draftingOff?: string[];
   /** Models whose "runs partly from system RAM" explanation was dismissed */
   ramNoticeSeen?: string[];
   /**

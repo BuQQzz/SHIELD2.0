@@ -206,11 +206,17 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # The base branch, to compare each file with
 
       - name: Check file sizes
         id: size-check
+        # Fails when the PR adds a code file over 300 lines or makes one
+        # that is already over longer (AGENTS.md, "The 300-line limit")
         run: |
           $violations = @()
+          $grown = @()
+          $base = "origin/${{ github.base_ref }}"
           $excludePatterns = @('*.d.ts', 'models.ts')
 
           Get-ChildItem -Path src,electron -Filter *.ts* -Recurse | ForEach-Object {
@@ -221,28 +227,47 @@ jobs:
                 break
               }
             }
-            
+
             if (-not $exclude) {
               $lines = (Get-Content $_.FullName | Measure-Object -Line).Lines
               $relativePath = $_.FullName.Replace((Get-Location).Path + '\', '')
-              
+
               if ($lines -gt 300) {
                 $violations += "- ``$relativePath``: $lines lines (limit: 300)"
+                # The same count on the base branch; 0 for a new file
+                $gitPath = $relativePath -replace '\\', '/'
+                $baseLines = 0
+                if (git ls-tree -r --name-only $base -- $gitPath) {
+                  $baseLines = (git show "${base}:$gitPath" | Measure-Object -Line).Lines
+                }
+                if ($lines -gt $baseLines) {
+                  $grown += "- ``$relativePath``: $baseLines -> $lines lines"
+                }
               }
             }
           }
 
           if ($violations.Count -gt 0) {
             $message = "⚠️ **File Size Violations Detected**`n`n" + ($violations -join "`n")
+            if ($grown.Count -gt 0) {
+              $message += "`n`n**This PR makes these files longer or adds them, so the check fails:**`n`n" + ($grown -join "`n")
+            }
             $message | Out-File -FilePath size-violations.txt -Encoding UTF8
             echo "has_violations=true" >> $env:GITHUB_OUTPUT
           } else {
             echo "has_violations=false" >> $env:GITHUB_OUTPUT
           }
+
+          if ($grown.Count -gt 0) {
+            Write-Host "Files over 300 lines that this PR adds or makes longer:"
+            $grown | ForEach-Object { Write-Host $_ }
+            Write-Host "Split them first: see AGENTS.md, 'The 300-line limit'."
+            exit 1
+          }
         shell: powershell
 
       - name: Comment on violations
-        if: steps.size-check.outputs.has_violations == 'true'
+        if: always() && steps.size-check.outputs.has_violations == 'true'
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}

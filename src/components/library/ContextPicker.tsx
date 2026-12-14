@@ -38,6 +38,7 @@ export function ContextPicker({
   const { plan, failed } = useContextPlan(modelId);
   const { settings, updateSettings } = useSettingsStore();
   const chosen = settings.model.contextByModel?.[modelId];
+  const draftingOff = settings.model.draftingOff?.includes(modelId) ?? false;
 
   if (failed) return null;
   if (!plan) {
@@ -56,6 +57,19 @@ export function ContextPicker({
     else next[modelId] = size;
     await updateSettings({
       model: { ...settings.model, contextByModel: next },
+    });
+    onChange?.();
+  };
+
+  const toggleDrafting = async () => {
+    const others = (settings.model.draftingOff ?? []).filter(
+      (id) => id !== modelId
+    );
+    await updateSettings({
+      model: {
+        ...settings.model,
+        draftingOff: draftingOff ? others : [...others, modelId],
+      },
     });
     onChange?.();
   };
@@ -134,6 +148,20 @@ export function ContextPicker({
             )}
           </DropdownMenuItem>
         ))}
+        {plan.speculative === "draft-mtp" && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={toggleDrafting} className="gap-2">
+              <span className="flex-1">
+                Draft ahead (MTP)
+                <span className="block text-[11px] leading-snug text-muted-foreground">
+                  Writes faster for about 1 GB more of the GPU
+                </span>
+              </span>
+              {!draftingOff && <Check className="h-4 w-4 text-signal" />}
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -16,7 +16,7 @@ SHIELD 2.0 now has complete integration with llama.cpp for local AI inference wi
 ### IPC Bridge
 
 - **Main Process** (`electron/main.ts`): Exposes llama methods via `ipcMain.handle()`
-- **Preload Script** (`electron/preload.ts`): Secure bridge using `contextBridge`
+- **Preload Script** (`electron/preload.ts`, calls in `electron/bridge/`): Secure bridge using `contextBridge`
 - **Type Definitions** (`src/types/electron.d.ts`): TypeScript declarations for `window.llama`
 
 ### Frontend (React)
