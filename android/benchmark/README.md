@@ -6,13 +6,13 @@ profile. Tests drive the app's `benchmark` build, which is release code
 `dev.shield.android.bench`, beside the real app, so the real app and its
 pairing are never touched.
 
-| Test | What it measures |
-| --- | --- |
-| `StartupBenchmark` | Cold start to the first frame, 10 runs |
-| `FrameBenchmark.scroll` | Flinging a 40-exchange chat up and back down |
-| `FrameBenchmark.stream` | A reply streaming in: two tool steps, then markdown with code, a table and a chart |
-| `FrameBenchmark.transitions` | Opening and closing the drawer, opening a chat (page turn), starting a new chat |
-| `BaselineProfileGenerator` | Not a benchmark: collects the profile in `app/src/main/baseline-prof.txt` |
+| Test                         | What it measures                                                                   |
+| ---------------------------- | ---------------------------------------------------------------------------------- |
+| `StartupBenchmark`           | Cold start to the first frame, 10 runs                                             |
+| `FrameBenchmark.scroll`      | Flinging a 40-exchange chat up and back down                                       |
+| `FrameBenchmark.stream`      | A reply streaming in: two tool steps, then markdown with code, a table and a chart |
+| `FrameBenchmark.transitions` | Opening and closing the drawer, opening a chat (page turn), starting a new chat    |
+| `BaselineProfileGenerator`   | Not a benchmark: collects the profile in `app/src/main/baseline-prof.txt`          |
 
 Each benchmark runs twice: with the baseline profile, as users get it, and
 with no compilation, the worst case on a fresh install.
