@@ -206,17 +206,13 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # The base branch, to compare each file with
 
       - name: Check file sizes
         id: size-check
-        # Fails when the PR adds a code file over 300 lines or makes one
-        # that is already over longer (AGENTS.md, "The 300-line limit")
+        # Fails when any code file is over 300 lines (AGENTS.md, "The
+        # 300-line limit"). PowerShell 7: it reads this script as UTF-8.
         run: |
           $violations = @()
-          $grown = @()
-          $base = "origin/${{ github.base_ref }}"
           $excludePatterns = @('*.d.ts', 'models.ts')
 
           Get-ChildItem -Path src,electron -Filter *.ts* -Recurse | ForEach-Object {
@@ -234,37 +230,21 @@ jobs:
 
               if ($lines -gt 300) {
                 $violations += "- ``$relativePath``: $lines lines (limit: 300)"
-                # The same count on the base branch; 0 for a new file
-                $gitPath = $relativePath -replace '\\', '/'
-                $baseLines = 0
-                if (git ls-tree -r --name-only $base -- $gitPath) {
-                  $baseLines = (git show "${base}:$gitPath" | Measure-Object -Line).Lines
-                }
-                if ($lines -gt $baseLines) {
-                  $grown += "- ``$relativePath``: $baseLines -> $lines lines"
-                }
               }
             }
           }
 
           if ($violations.Count -gt 0) {
-            $message = "⚠️ **File Size Violations Detected**`n`n" + ($violations -join "`n")
-            if ($grown.Count -gt 0) {
-              $message += "`n`n**This PR makes these files longer or adds them, so the check fails:**`n`n" + ($grown -join "`n")
-            }
-            $message | Out-File -FilePath size-violations.txt -Encoding UTF8
+            $message = "⚠️ **Files over the 300-line limit**`n`n" + ($violations -join "`n")
+            $message | Out-File -FilePath size-violations.txt -Encoding utf8
             echo "has_violations=true" >> $env:GITHUB_OUTPUT
-          } else {
-            echo "has_violations=false" >> $env:GITHUB_OUTPUT
-          }
-
-          if ($grown.Count -gt 0) {
-            Write-Host "Files over 300 lines that this PR adds or makes longer:"
-            $grown | ForEach-Object { Write-Host $_ }
-            Write-Host "Split them first: see AGENTS.md, 'The 300-line limit'."
+            Write-Host "Files over 300 lines:"
+            $violations | ForEach-Object { Write-Host $_ }
+            Write-Host "Split them: see AGENTS.md, 'The 300-line limit'."
             exit 1
           }
-        shell: powershell
+          echo "has_violations=false" >> $env:GITHUB_OUTPUT
+        shell: pwsh
 
       - name: Comment on violations
         if: always() && steps.size-check.outputs.has_violations == 'true'
@@ -279,14 +259,7 @@ jobs:
               
               const comment = `${violations}
               
-              **Action Required:** Please refactor these files into smaller modules per project guidelines.
-              
-              **Reference:** \`.github/copilot-instructions.md\` - Module Refactoring Guidelines
-              
-              **Tips:**
-              1. Extract logical groupings into separate modules
-              2. Use barrel exports (index.ts) for clean imports
-              3. Ensure tests still pass after refactoring`;
+              **Action Required:** split these files before this pull request can merge. How: \`AGENTS.md\`, "The 300-line limit". The check counts lines that are not blank; \`*.d.ts\` and \`models.ts\` are exempt.`;
               
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
