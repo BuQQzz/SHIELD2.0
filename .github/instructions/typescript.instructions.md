@@ -27,7 +27,7 @@ This file defines TypeScript-specific conventions for code reviews. Applies to a
 - Use arrow functions for anonymous callbacks
 - **Never use `any` type** - specify precise types or use `unknown`
 - Limit line length to 100 characters
-- Maximum file length: 300 lines (enforced)
+- Maximum file length: 300 lines, tests included; split a file before a change takes it over (see AGENTS.md)
 - Use template literals for string concatenation
 
 ## Type Safety
