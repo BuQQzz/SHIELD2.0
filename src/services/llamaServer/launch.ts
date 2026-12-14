@@ -6,9 +6,45 @@
  * node-llama-cpp's whole-layer split.
  */
 
+import { execFile } from "child_process";
 import fs from "fs";
 import os from "os";
-import type { ServerPlacement } from "../../config/models.js";
+import path from "path";
+import type {
+  ServerPlacement,
+  SpeculativeDecoding,
+} from "../../config/models.js";
+
+const helpTexts = new Map<string, Promise<string | null>>();
+
+/**
+ * A llama-server build's `--help` text, read once per binary, for options
+ * that only some builds have (draft-mtp). Null when it cannot be read: the
+ * load then uses only what every supported build has
+ */
+export function readServerHelp(binary: string): Promise<string | null> {
+  let text = helpTexts.get(binary);
+  if (!text) {
+    text = new Promise((resolve) => {
+      execFile(
+        binary,
+        ["--help"],
+        {
+          timeout: 30_000,
+          windowsHide: true,
+          maxBuffer: 4 * 1024 * 1024,
+          cwd: path.dirname(binary),
+        },
+        (error, stdout, stderr) => {
+          const out = `${stdout ?? ""}\n${stderr ?? ""}`;
+          resolve(out.includes("--spec-type") ? out : error ? null : out);
+        }
+      );
+    });
+    helpTexts.set(binary, text);
+  }
+  return text;
+}
 
 export interface LaunchOptions {
   modelPath: string;
@@ -27,13 +63,65 @@ export interface LaunchOptions {
    */
   reasoningBudget?: number;
   /**
-   * Speculative decoding: "ngram-mod" by default, "none" to leave it off.
-   * Switched off with SHIELD_SPEC_TYPE=none to test whether it makes the
-   * Bonsai 27B server hang (2026-10-21).
+   * Speculative decoding (SpeculativeDecoding): ngram-mod when unset. The
+   * caller has already checked the runtime supports it (resolveSpeculative)
    */
-  specType?: "ngram-mod" | "none";
+  speculative?: SpeculativeDecoding;
   /** A fixed placement instead of `--fit` (ServerPlacement) */
   placement?: ServerPlacement;
+  /** `--min-p`, the default for requests; llama.cpp's own (0.05) when unset */
+  minP?: number;
+}
+
+/** The server arguments for a speculative decoding setting */
+export function speculativeArgs(
+  speculative: SpeculativeDecoding | undefined
+): string[] {
+  switch (speculative?.type ?? "ngram-mod") {
+    case "none":
+      return [];
+    case "draft-mtp": {
+      const mtp = speculative as Extract<
+        SpeculativeDecoding,
+        { type: "draft-mtp" }
+      >;
+      return [
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-min",
+        String(mtp.draftMin ?? 0),
+        "--spec-draft-n-max",
+        String(mtp.draftMax ?? 3),
+        "--spec-draft-p-min",
+        String(mtp.pMin ?? 0),
+      ];
+    }
+    default:
+      return ["--spec-type", "ngram-mod"];
+  }
+}
+
+/**
+ * The speculative decoding a load gets on this runtime:
+ * - SHIELD_SPEC_TYPE=none turns it off for every model (a hang test,
+ *   2026-10-21)
+ * - draft-mtp only on a build whose `--help` lists it; otherwise ngram-mod,
+ *   with the reason, so an older runtime still loads the model
+ */
+export function resolveSpeculative(
+  wanted: SpeculativeDecoding | undefined,
+  helpText: string | null,
+  env: NodeJS.ProcessEnv = process.env
+): { speculative: SpeculativeDecoding; note?: string } {
+  if (env.SHIELD_SPEC_TYPE === "none") return { speculative: { type: "none" } };
+  const speculative = wanted ?? { type: "ngram-mod" };
+  if (speculative.type === "draft-mtp" && !helpText?.includes("draft-mtp")) {
+    return {
+      speculative: { type: "ngram-mod" },
+      note: "This llama-server build has no draft-mtp; using ngram-mod. A newer runtime (Settings > Runtime) drafts with the model's MTP head.",
+    };
+  }
+  return { speculative };
 }
 
 /**
@@ -45,7 +133,8 @@ export interface LaunchOptions {
  * - `-ub/-b 2048`: big batches amortise copying RAM-resident experts to the
  *   GPU, 2.8x faster prompt reading.
  * - `--spec-type ngram-mod`: drafts from text already in the context, +65%
- *   on edits (output that repeats a file) at no cost elsewhere.
+ *   on edits (output that repeats a file) at no cost elsewhere. A profile
+ *   may ask for draft-mtp or none instead (SpeculativeDecoding).
  * - `-np 1`: one slot, so each turn reuses the previous turn's cache.
  * - `--load-mode none`: read weights into RAM rather than memory-mapping
  *   them, as llama.cpp recommends with experts in RAM. mmap halves the
@@ -84,7 +173,8 @@ export function buildServerArgs(options: LaunchOptions): string[] {
     "2048",
     "--threads",
     String(options.threads),
-    ...(options.specType === "none" ? [] : ["--spec-type", "ngram-mod"]),
+    ...speculativeArgs(options.speculative),
+    ...(options.minP === undefined ? [] : ["--min-p", String(options.minP)]),
     "--load-mode",
     "none",
     "--jinja",

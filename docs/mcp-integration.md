@@ -85,7 +85,7 @@ SHIELD 2.0 includes Model Context Protocol (MCP) integration, enabling the AI as
 - `mcp:audit-export` - Export logs
 - `mcp:audit-clear` - Clear logs
 
-**Preload API** (`electron/preload.ts`):
+**Preload API** (`electron/bridge/mcpApi.ts`, exposed by `electron/preload.ts`):
 
 - Exposes `window.electronAPI.mcp` interface
 - Type-safe TypeScript definitions

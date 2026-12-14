@@ -10,42 +10,29 @@
  */
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import {
-  StdioClientTransport,
-  getDefaultEnvironment,
-} from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import os from "os";
-import {
-  CONNECTOR_CATALOG,
-  connectorIdFor,
-  connectorToolName,
-  isValidToolName,
-  toolTokens,
-  fitTools,
-  type ConnectorConfig,
-  type ConnectorState,
-  type ConnectorSummary,
-  type ManualConnectorInput,
+import type {
+  ConnectorConfig,
+  ConnectorState,
+  ConnectorSummary,
+  ManualConnectorInput,
 } from "../../../src/config/connectors.js";
 import type { ConnectorStore } from "./ConnectorStore.js";
-import { ConnectorOAuth, startLoopback, type Loopback } from "./oauth.js";
-
-/** Long enough to sign in, pick an account and approve */
-const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
-const CONNECT_TIMEOUT_MS = 30_000;
-/** Keeps a server's error message readable in the Plugins page */
-const MAX_ERROR = 300;
-
-interface RawTool {
-  name: string;
-  description?: string;
-  inputSchema?: Record<string, unknown>;
-  annotations?: { readOnlyHint?: boolean };
-}
+import type { Loopback } from "./oauth.js";
+import {
+  CONNECT_TIMEOUT_MS,
+  connectLocal,
+  connectRemote,
+  message,
+  withTimeout,
+  type RawTool,
+} from "./connectorClients.js";
+import {
+  limitToolsOnFirstConnect,
+  storeCatalogConnector,
+  storeManualConnector,
+} from "./connectorSetup.js";
+import { offeredTools, summaryOf } from "./connectorViews.js";
 
 interface Runtime {
   state: ConnectorState;
@@ -60,56 +47,6 @@ export interface ConnectorCallResult {
   success: boolean;
   data?: unknown;
   error?: string;
-}
-
-function message(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
-  return text.length > MAX_ERROR ? `${text.slice(0, MAX_ERROR)}...` : text;
-}
-
-function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  what: string
-): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error) => {
-        clearTimeout(timer);
-        reject(error);
-      }
-    );
-  });
-}
-
-function newClient(): Client {
-  return new Client({ name: "shield", version: "1.0.0" }, { capabilities: {} });
-}
-
-/** http(s) only, and no credentials in the address itself */
-function checkedUrl(raw: string): URL {
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    throw new Error("Enter the server's full address, starting with https://");
-  }
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error("The address must start with https://");
-  }
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (url.protocol === "http:" && !local) {
-    throw new Error("Use https:// - only a server on this PC may use http://");
-  }
-  if (url.username || url.password) {
-    throw new Error("Put a token in the token field, not in the address");
-  }
-  return url;
 }
 
 export class ConnectorService {
@@ -133,26 +70,11 @@ export class ConnectorService {
   }
 
   private summary(config: ConnectorConfig): ConnectorSummary {
-    const runtime = this.runtimes.get(config.id);
-    const secrets = this.store.getSecrets(config.id);
-    const disabled = new Set(config.disabledTools);
-    const tools = runtime?.tools ?? [];
-    return {
-      ...config,
-      state: config.enabled ? (runtime?.state ?? "off") : "off",
-      ...(runtime?.error ? { error: runtime.error } : {}),
-      hasCredentials: Boolean(
-        secrets.token || secrets.oauth?.tokens || secrets.env
-      ),
-      tools: tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description ?? "",
-        readOnly: this.readOnly(config, tool),
-      })),
-      toolTokens: tools
-        .filter((tool) => !disabled.has(tool.name))
-        .reduce((sum, tool) => sum + toolTokens(tool), 0),
-    };
+    return summaryOf(
+      config,
+      this.runtimes.get(config.id),
+      this.store.getSecrets(config.id)
+    );
   }
 
   /** Ids of connectors whose tools the model can use now */
@@ -174,24 +96,7 @@ export class ConnectorService {
     const config = this.store.get(id);
     const runtime = this.runtimes.get(id);
     if (!config || runtime?.state !== "connected") return [];
-    const disabled = new Set(config.disabledTools);
-    return runtime.tools
-      .filter((tool) => !disabled.has(tool.name))
-      .map((tool) => {
-        const name = connectorToolName(id, tool.name);
-        const readOnly = this.readOnly(config, tool);
-        return {
-          name,
-          description: `[${config.name}] ${tool.description ?? ""}`.trim(),
-          inputSchema: tool.inputSchema ?? { type: "object", properties: {} },
-          ...(readOnly ? { annotations: { readOnlyHint: true } } : {}),
-        };
-      })
-      .filter((tool) => isValidToolName(tool.name));
-  }
-
-  private readOnly(config: ConnectorConfig, tool: RawTool): boolean {
-    return Boolean(config.catalogId) && tool.annotations?.readOnlyHint === true;
+    return offeredTools(id, config, runtime.tools);
   }
 
   async callTool(
@@ -238,87 +143,13 @@ export class ConnectorService {
     catalogId: string,
     token?: string
   ): Promise<ConnectorSummary> {
-    const entry = CONNECTOR_CATALOG.find((e) => e.id === catalogId);
-    if (!entry) throw new Error(`Unknown service: ${catalogId}`);
-    if (entry.auth === "token" && !token?.trim()) {
-      throw new Error(`${entry.name} needs a token`);
-    }
-    const existing = this.store.list().find((c) => c.catalogId === catalogId);
-    const id =
-      existing?.id ??
-      connectorIdFor(
-        entry.id,
-        this.store.list().map((c) => c.id)
-      );
-    this.store.put({
-      id,
-      name: entry.name,
-      enabled: true,
-      disabledTools: existing?.disabledTools ?? [],
-      catalogId,
-      kind: "remote",
-      url: entry.url,
-      auth: entry.auth,
-    });
-    if (token?.trim()) {
-      this.store.updateSecrets(id, (s) => {
-        s.token = token.trim();
-      });
-    }
+    const id = storeCatalogConnector(this.store, catalogId, token);
     await this.connect(id, true);
     return this.summary(this.store.get(id)!);
   }
 
   async addManual(input: ManualConnectorInput): Promise<ConnectorSummary> {
-    const name = input.name.trim();
-    if (!name) throw new Error("Give the server a name");
-    const id = connectorIdFor(
-      name,
-      this.store.list().map((c) => c.id)
-    );
-
-    if (input.kind === "remote") {
-      const url = checkedUrl(input.url);
-      const token = input.token?.trim();
-      // With a token, use it; without, sign in if the server asks
-      this.store.put({
-        id,
-        name,
-        enabled: true,
-        disabledTools: [],
-        kind: "remote",
-        url: url.toString(),
-        auth: token ? "token" : "oauth",
-      });
-      if (token) {
-        this.store.updateSecrets(id, (s) => {
-          s.token = token;
-        });
-      }
-    } else {
-      const command = input.command.trim();
-      if (!command) throw new Error("Enter the command that starts the server");
-      const env = Object.fromEntries(
-        Object.entries(input.env)
-          .map(([k, v]) => [k.trim(), v] as const)
-          .filter(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k))
-      );
-      this.store.put({
-        id,
-        name,
-        enabled: true,
-        disabledTools: [],
-        kind: "local",
-        command,
-        args: input.args.filter((a) => a.length > 0),
-        envNames: Object.keys(env),
-      });
-      if (Object.keys(env).length > 0) {
-        this.store.updateSecrets(id, (s) => {
-          s.env = env;
-        });
-      }
-    }
+    const id = storeManualConnector(this.store, input);
     await this.connect(id, true);
     return this.summary(this.store.get(id)!);
   }
@@ -387,10 +218,19 @@ export class ConnectorService {
     try {
       const client =
         config.kind === "local"
-          ? await this.connectLocal(config)
-          : await this.connectRemote(config, interactive, () => {
-              if (current()) this.setState(id, "signing-in");
-            });
+          ? await connectLocal(config, this.store.getSecrets(id).env)
+          : await connectRemote(
+              config,
+              interactive,
+              () => {
+                if (current()) this.setState(id, "signing-in");
+              },
+              {
+                store: this.store,
+                signIns: this.signIns,
+                openExternal: this.hooks.openExternal,
+              }
+            );
       if (!client) {
         if (current()) {
           this.setState(
@@ -413,33 +253,7 @@ export class ConnectorService {
       const tools = listed.tools as RawTool[];
       // First connect: a service with more tools than fit gets only those
       // that do (fitTools); the user's own choice is never overridden
-      const latest = this.store.get(id);
-      if (latest && !latest.toolsChosen) {
-        const off = fitTools(tools, (tool) =>
-          this.readOnly(
-            latest,
-            tools.find((t) => t.name === tool.name)!
-          )
-        );
-        this.store.put({
-          ...latest,
-          disabledTools: off,
-          toolsChosen: true,
-          ...(off.length > 0
-            ? {
-                toolsLimited: {
-                  kept: tools.length - off.length,
-                  total: tools.length,
-                },
-              }
-            : {}),
-        });
-        if (off.length > 0) {
-          console.log(
-            `[Connectors] ${id}: ${off.length} of ${tools.length} tools switched off to fit the context window`
-          );
-        }
-      }
+      limitToolsOnFirstConnect(this.store, id, tools);
       this.runtimes.set(id, {
         state: "connected",
         client,
@@ -463,122 +277,6 @@ export class ConnectorService {
         this.setState(id, "error", message(error));
       }
     }
-  }
-
-  private async connectLocal(
-    config: Extract<ConnectorConfig, { kind: "local" }>
-  ): Promise<Client> {
-    const transport = new StdioClientTransport({
-      command: config.command,
-      args: config.args,
-      env: {
-        ...getDefaultEnvironment(),
-        ...(this.store.getSecrets(config.id).env ?? {}),
-      },
-      cwd: os.homedir(),
-      stderr: "pipe",
-    });
-    let stderr = "";
-    transport.stderr?.on("data", (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString()).slice(-2000);
-    });
-    const client = newClient();
-    try {
-      await withTimeout(
-        client.connect(transport),
-        CONNECT_TIMEOUT_MS,
-        "Starting the server"
-      );
-    } catch (error) {
-      await transport.close().catch(() => {});
-      const detail = stderr.trim().split("\n").slice(-3).join(" ");
-      throw new Error(detail ? `${message(error)}: ${detail}` : message(error));
-    }
-    return client;
-  }
-
-  /**
-   * Connects to an online server, signing in first if it asks and someone
-   * is there to. Null when it needs a sign-in that did not happen.
-   */
-  private async connectRemote(
-    config: Extract<ConnectorConfig, { kind: "remote" }>,
-    interactive: boolean,
-    onSigningIn: () => void
-  ): Promise<Client | null> {
-    const url = new URL(config.url);
-    const secrets = this.store.getSecrets(config.id);
-    const headers: Record<string, string> = secrets.token
-      ? { Authorization: `Bearer ${secrets.token}` }
-      : {};
-
-    if (config.auth !== "oauth") {
-      return this.openRemote(url, { requestInit: { headers } });
-    }
-
-    const loopback = interactive
-      ? await startLoopback(secrets.oauth?.redirectPort)
-      : null;
-    if (loopback) this.signIns.set(config.id, loopback);
-    try {
-      const port = loopback?.port ?? secrets.oauth?.redirectPort ?? 0;
-      const provider = new ConnectorOAuth(
-        config.id,
-        this.store,
-        port,
-        interactive ? this.hooks.openExternal : null
-      );
-      try {
-        return await this.openRemote(url, { authProvider: provider });
-      } catch (error) {
-        if (
-          !(error instanceof UnauthorizedError) ||
-          !loopback ||
-          !provider.authorizationUrl
-        ) {
-          if (error instanceof UnauthorizedError && !interactive) return null;
-          throw error;
-        }
-      }
-      onSigningIn();
-      const code = await loopback.waitForCode(
-        () => provider.pendingState,
-        SIGN_IN_TIMEOUT_MS
-      );
-      const finishing = new StreamableHTTPClientTransport(url, {
-        authProvider: provider,
-      });
-      await finishing.finishAuth(code);
-      return await this.openRemote(url, { authProvider: provider });
-    } finally {
-      loopback?.close();
-      if (loopback && this.signIns.get(config.id) === loopback) {
-        this.signIns.delete(config.id);
-      }
-    }
-  }
-
-  /** Streamable HTTP, or the older SSE transport for addresses ending in /sse */
-  private async openRemote(
-    url: URL,
-    options: ConstructorParameters<typeof StreamableHTTPClientTransport>[1]
-  ): Promise<Client> {
-    const sse = /\/sse\/?$/.test(url.pathname);
-    const transport: Transport = sse
-      ? new SSEClientTransport(url, options)
-      : new StreamableHTTPClientTransport(url, options);
-    const client = newClient();
-    try {
-      await withTimeout(
-        client.connect(transport),
-        CONNECT_TIMEOUT_MS,
-        "Connecting"
-      );
-    } catch (error) {
-      await transport.close().catch(() => {});
-      throw error;
-    }
-    return client;
   }
 
   async disconnect(id: string, notify = true): Promise<void> {

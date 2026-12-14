@@ -95,10 +95,22 @@ describe("buildServerArgs", () => {
       contextSize: 8192,
       port: 1,
       threads: 4,
-      specType: "none",
+      speculative: { type: "none" },
     });
     expect(off).not.toContain("--spec-type");
     expect(args).toContain("--spec-type");
+  });
+
+  it("sets --min-p only when the profile gives one", () => {
+    expect(args).not.toContain("--min-p");
+    const withMinP = buildServerArgs({
+      modelPath: "m.gguf",
+      contextSize: 8192,
+      port: 1,
+      threads: 4,
+      minP: 0,
+    });
+    expect(withMinP[withMinP.indexOf("--min-p") + 1]).toBe("0");
   });
 
   it("never fixes a layer placement that could spill out of VRAM", () => {

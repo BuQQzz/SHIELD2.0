@@ -16,7 +16,7 @@ This file defines React-specific conventions for code reviews. Applies to all `.
 ## Component Structure
 
 - Use functional components with hooks (no class components)
-- Keep components under 300 lines - extract subcomponents when needed
+- Keep components under 300 lines - extract subcomponents and hooks before a change takes one over (see AGENTS.md)
 - One component per file (except small helper components)
 - Export component as named export at end of file
 - Use `React.FC` or explicit return types
