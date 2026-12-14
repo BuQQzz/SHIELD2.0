@@ -338,7 +338,7 @@ console.log(window.llama);
 
 **If undefined:**
 
-- Check `electron/preload.ts` exports
+- Check what `electron/preload.ts` exposes (the calls are in `electron/bridge/`)
 - Verify `webPreferences.preload` path
 - Restart Electron app
 

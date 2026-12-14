@@ -31,6 +31,10 @@ describe("run reminder (g28 step 17)", () => {
     expect(filesRun("cd /p && python3 -m pytest -q", changed)).toEqual([
       "spend.py",
     ]);
+    expect(filesRun("node --test", ["ranges.mjs"])).toEqual(["ranges.mjs"]);
+    expect(
+      filesRun("node --test tests/intervals.test.mjs", ["ranges.mjs"])
+    ).toEqual(["ranges.mjs"]);
     expect(
       filesRun(
         "cd /p && python3 -m py_compile spend.py && python3 spend.py summary",
@@ -49,6 +53,9 @@ describe("run reminder (g28 step 17)", () => {
     );
     expect(filesRun("sed -n '1,40p' /p/spend.py", changed)).toEqual([]);
     expect(filesRun("node --check app.js", ["app.js"])).toEqual([]);
+    expect(filesRun("node --test-reporter spec other.js", ["app.js"])).toEqual(
+      []
+    );
     expect(filesRun("python3 other.py", changed)).toEqual([]);
   });
 
