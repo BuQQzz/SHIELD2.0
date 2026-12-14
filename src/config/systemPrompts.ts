@@ -14,6 +14,7 @@ import type {
 } from "../types/prompts";
 import { isMutatingTool } from "./toolClassification";
 import { MODEL_CATALOG } from "./models";
+import { promptFamilyOf } from "./modelProfile";
 import { osName, samplePath } from "../utils/platform";
 
 // =============================================================================
@@ -680,7 +681,8 @@ export function buildSystemPrompt(config: SystemPromptConfig): BuiltPrompt {
 }
 
 /**
- * Detect model family from model name/ID
+ * The prompt family for a model: a library model's chatTemplate
+ * (profiles/models.json), else a guess from the name
  */
 export function detectModelFamily(modelName: string): ModelFamily {
   const name = modelName.toLowerCase();
@@ -689,6 +691,9 @@ export function detectModelFamily(modelName: string): ModelFamily {
   // local families' templates and tool markers do not apply, whatever the
   // model is called
   if (name.startsWith("remote:")) return "generic";
+
+  const known = MODEL_CATALOG.find((model) => model.name === modelName);
+  if (known) return promptFamilyOf(known) ?? "generic";
 
   if (name.includes("llama")) return "llama";
   if (name.includes("qwen")) return "qwen";

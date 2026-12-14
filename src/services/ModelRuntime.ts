@@ -15,6 +15,7 @@ import fs from "fs";
 import path from "path";
 import { readGgufFileInfo } from "node-llama-cpp";
 import { getModelById, usesLlamaServer } from "../config/models.js";
+import { resolveServerProfile } from "../config/modelProfile.js";
 import { samplingFromGguf, type RecommendedSampling } from "./modelSampling.js";
 import { planServerContext, type ContextPlan } from "./contextPlanner.js";
 import {
@@ -274,7 +275,7 @@ export class ModelRuntime {
     if (isRemoteModelId(config.id)) return this.loadRemote(config);
     if (this.remote.isRunning()) await this.remote.stop();
     const model = getModelById(config.id);
-    if (!usesLlamaServer(model?.runtime)) {
+    if (!model || !usesLlamaServer(model.runtime)) {
       throw new Error(
         `Unknown model "${config.id}". Pick one from the library.`
       );
@@ -290,6 +291,7 @@ export class ModelRuntime {
     }
 
     const installed = await resolveModelFile(config.id);
+    const profile = resolveServerProfile(model, installed.file);
     const contextSize =
       config.contextSize ?? (await this.getContextPlan(config.id)).recommended;
     await this.server.load({
@@ -297,10 +299,10 @@ export class ModelRuntime {
       contextSize,
       systemPrompt: this.systemPrompt,
       pidFile: this.pidFile,
-      placement: installed.file.serverPlacement ?? model?.serverPlacement,
-      reasoningEffort: installed.file.reasoningEffort ?? model?.reasoningEffort,
-      reasoningBudget: installed.file.reasoningBudget,
-      presencePenalty: model?.presencePenalty,
+      placement: profile.placement,
+      reasoningEffort: profile.reasoningEffort,
+      reasoningBudget: profile.reasoningBudget,
+      presencePenalty: profile.presencePenalty,
     });
 
     this.engine = "server";
@@ -332,15 +334,15 @@ export class ModelRuntime {
     const modelPath = installed.path;
     let plan = this.serverPlans.get(modelPath);
     if (!plan) {
+      const profile = resolveServerProfile(model, installed.file);
       plan = getLlamaBindings().then(async (llama) => {
         const { total } = await llama.getVramState();
         return planServerContext(
           modelPath,
           llama,
           total,
-          installed.file.contextSize ?? model.contextSize,
-          (installed.file.serverPlacement ?? model.serverPlacement)
-            ?.allLayersOnGpu === true
+          profile.contextSize,
+          profile.placement?.allLayersOnGpu === true
         );
       });
       plan.catch(() => this.serverPlans.delete(modelPath));

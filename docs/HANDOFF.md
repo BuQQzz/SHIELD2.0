@@ -8,6 +8,19 @@
 
 Read this first: the updates below, newest first, then [SHIELD_AGENT_ARCHITECTURE.md](./SHIELD_AGENT_ARCHITECTURE.md) (§21 agent teams, §17 decision log, §13 priorities, §20 evidence) and [testing/AGENT_BENCHMARK.md](./testing/AGENT_BENCHMARK.md). Updates from 2026-10-24 and earlier (the hang hunt, team fixes, the Linux port, agent teams v1, and the September work: Code view, terminal, memory, Gemma, model library) are in [archive/HANDOFF_HISTORY.md](./archive/HANDOFF_HISTORY.md); sections below that name them ("Update — 2026-10-23 → 24" and earlier) mean that file.
 
+## Model profiles (2026-12-14; start here for model work)
+
+The model catalog is now data: [`profiles/models.json`](../profiles/models.json), checked by `src/config/profileSchema.ts` and resolved for each load by `src/config/modelProfile.ts`. To add or tune a model, edit the JSON and raise `catalogVersion`; the how-to is [MODEL_PROFILES.md](./MODEL_PROFILES.md). The measurement comments that used to sit in `models.ts` are now `notes` in the JSON.
+
+The work comes in phases, one PR each:
+
+1. **Done, this PR.** The data file, its check and the resolver, with no behavior change. Tests prove every library file loads with the same arguments as before.
+2. **Next.** Settings per GPU size, launch flags from the profile (batch sizes, speculative decoding including PrismML's MTP drafting), a runtime feature probe, `min_p`, and Bonsai 2.5's MTP file and 12 GB tier. Needs a real load on the 4070: this PC still runs Bonsai-demo b10685 through `SHIELD_LLAMA_SERVER` and has never installed the managed runtime.
+3. **Then.** A "Check for model updates" button that fetches the newer `profiles/models.json` from `main`, plus per-model overrides in Settings.
+4. **Only if phase 2's 48K–64K runs call for it.** Compaction thresholds per profile.
+
+Still decided by the model's name: the Gemma 4 native-tools check in `usesNativeToolCalling` (`src/config/systemPrompts.ts`), and the prompt family of a model outside the library.
+
 ## SHIELD for Android (2026-12-09 → 12; start here for phone work)
 
 **Released:** v0.5.0 (preview, PR #70), v0.5.1 (PR #71), v0.5.2 (hotfix, PR #72, #73), each with a signed APK on the GitHub release. **Plan and tracker:** the Claude Doc "SHIELD Android — Plan & Progress Tracker" (<https://claude.ai/artifact/4ZbpTR1NiBTjhGZN4nv69D>); its tracker table is the source of truth for done and next, and the coding agents update it as work lands. **Design:** [DESIGN.md](./DESIGN.md).
