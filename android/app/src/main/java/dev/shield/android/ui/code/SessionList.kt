@@ -9,13 +9,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -24,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.shield.android.protocol.ChatSummary
 import dev.shield.android.protocol.ProjectSummary
+import dev.shield.android.ui.theme.RoundIconButton
 
 /** The last part of a folder path on the PC: "site" for C:\Users\me\site, "C:" for C:\ */
 fun folderName(path: String): String =
@@ -52,7 +49,7 @@ fun groupSessions(sessions: List<ChatSummary>, projects: List<ProjectSummary>?):
 
 /**
  * The drawer: a Chat / Code switch when the PC can do Code, then that
- * view's list, then Settings.
+ * view's list, then a round Settings button.
  */
 @Composable
 fun ColumnScope.DrawerContent(
@@ -71,17 +68,11 @@ fun ColumnScope.DrawerContent(
 ) {
     val scheme = MaterialTheme.colorScheme
     if (codeSupported) {
-        SingleChoiceSegmentedButtonRow(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp).testTag("view-switch"),
-        ) {
-            listOf("Chat", "Code").forEachIndexed { i, label ->
-                SegmentedButton(
-                    selected = codeView == (i == 1),
-                    onClick = { onCodeView(i == 1) },
-                    shape = SegmentedButtonDefaults.itemShape(i, 2),
-                ) { Text(label) }
-            }
-        }
+        ViewSwitch(
+            codeView,
+            onCodeView,
+            Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp).testTag("view-switch"),
+        )
     }
     val show = codeSupported && codeView
     LazyColumn(Modifier.weight(1f)) {
@@ -144,13 +135,13 @@ fun ColumnScope.DrawerContent(
             }
         }
     }
-    HorizontalDivider()
-    NavigationDrawerItem(
-        label = { Text("Settings") },
-        icon = { Icon(Icons.Rounded.Settings, null) },
-        selected = false,
-        onClick = onSettings,
-        modifier = Modifier.padding(12.dp),
+    // A round button at the bottom left, as in the design: no divider line
+    RoundIconButton(
+        Icons.Rounded.Settings,
+        "Settings",
+        onSettings,
+        Modifier.padding(start = 20.dp, top = 12.dp, bottom = 20.dp),
+        size = 52.dp,
     )
 }
 

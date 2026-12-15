@@ -65,6 +65,10 @@ import dev.shield.android.ui.theme.LocalShieldColors
 import dev.shield.android.ui.theme.glassPartIn
 import dev.shield.android.ui.theme.glassPartOut
 import dev.shield.android.ui.theme.lifted
+import dev.shield.android.ui.theme.RoundIconButton
+import dev.shield.android.ui.home.BottomGlow
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 
 /**
  * The phone's settings. Chat sharing and the default tool approvals for
@@ -92,14 +96,29 @@ fun SettingsScreen(
     var confirmUnpair by rememberSaveable { mutableStateOf(false) }
 
     Surface(Modifier.fillMaxSize(), color = scheme.background) {
+        Box(Modifier.fillMaxSize()) {
+        // The same wallpaper glow as home, so Settings reads as part of it
+        BottomGlow(Modifier.align(Alignment.BottomCenter))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-                Text("Settings", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp))
+            // Round lifted Back at the left, the title centred like the model title on home
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                RoundIconButton(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    "Back",
+                    onBack,
+                    Modifier.align(Alignment.CenterStart),
+                    size = 44.dp,
+                )
+                Text(
+                    "Settings",
+                    Modifier.align(Alignment.Center),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Section("This PC")
                 PcCard(conn, pairing)
@@ -110,7 +129,7 @@ fun SettingsScreen(
                             .padding(horizontal = 20.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.QrCode2, null, tint = scheme.onSurfaceVariant)
+                        IconBadge(Icons.Rounded.QrCode2, scheme.secondaryContainer, scheme.onSecondaryContainer)
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
                             Text("Pair another device", style = MaterialTheme.typography.bodyLarge)
@@ -200,13 +219,14 @@ fun SettingsScreen(
                         Modifier.fillMaxWidth().clickable { confirmUnpair = true }.padding(horizontal = 20.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.LinkOff, null, tint = scheme.error)
+                        IconBadge(Icons.Rounded.LinkOff, scheme.errorContainer, scheme.onErrorContainer)
                         Spacer(Modifier.width(16.dp))
                         Text("Unpair this phone", color = scheme.error, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
                 Spacer(Modifier.height(24.dp))
             }
+        }
         }
     }
 
@@ -230,10 +250,19 @@ fun SettingsScreen(
 private fun Section(title: String) {
     Text(
         title,
-        Modifier.padding(start = 8.dp, top = 12.dp, bottom = 2.dp),
+        Modifier.padding(start = 12.dp, top = 14.dp, bottom = 2.dp),
         style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
     )
+}
+
+/** A round tonal badge behind a row's icon, the same in every card */
+@Composable
+private fun IconBadge(icon: ImageVector, container: Color, content: Color) {
+    Box(Modifier.size(44.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = content)
+    }
 }
 
 @Composable
@@ -251,9 +280,7 @@ private fun PcCard(conn: ConnState, pairing: Pairing?) {
     Card {
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(scheme.primaryContainer), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Computer, null, tint = scheme.onPrimaryContainer)
-                }
+                IconBadge(Icons.Rounded.Computer, scheme.primaryContainer, scheme.onPrimaryContainer)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(pairing?.pcName ?: "No PC", style = MaterialTheme.typography.titleMedium)

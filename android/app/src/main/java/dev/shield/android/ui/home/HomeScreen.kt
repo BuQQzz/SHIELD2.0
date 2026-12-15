@@ -782,13 +782,32 @@ fun BottomGlow(modifier: Modifier = Modifier) {
         infiniteRepeatable(tween(4200), RepeatMode.Reverse),
         label = "breath",
     )
-    Canvas(modifier.fillMaxWidth().height(320.dp)) {
+    // Drawn offscreen so a vertical mask can fade it out before the top
+    // edge: the circle is wider than the box, and unmasked its top was cut
+    // off in a hard line. The eased stops keep dark themes from banding.
+    Canvas(
+        modifier.fillMaxWidth().height(360.dp)
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
+    ) {
+        val c = glow.copy(alpha = glow.alpha * breath)
         drawRect(
             Brush.radialGradient(
-                listOf(glow.copy(alpha = glow.alpha * breath), Color.Transparent),
+                0f to c,
+                0.35f to c.copy(alpha = c.alpha * 0.7f),
+                0.65f to c.copy(alpha = c.alpha * 0.28f),
+                0.85f to c.copy(alpha = c.alpha * 0.08f),
+                1f to Color.Transparent,
                 center = Offset(size.width / 2, size.height * 1.15f),
                 radius = size.width * 0.95f,
             ),
+        )
+        drawRect(
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.45f to Color.Black.copy(alpha = 0.6f),
+                0.75f to Color.Black,
+            ),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )
     }
 }

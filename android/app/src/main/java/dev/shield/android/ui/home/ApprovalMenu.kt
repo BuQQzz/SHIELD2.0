@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.GppGood
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.GppGood
@@ -35,13 +39,20 @@ import dev.shield.android.ui.theme.LocalShieldColors
 import dev.shield.android.ui.theme.glassTurn
 
 /** The desktop's tool approval modes, in its own words (PermissionModeSelector.tsx) */
-data class ApprovalMode(val mode: PermissionMode, val label: String, val detail: String, val icon: ImageVector)
+data class ApprovalMode(
+    val mode: PermissionMode,
+    val label: String,
+    val detail: String,
+    val icon: ImageVector,
+    /** The lighter outlined form, for the composer */
+    val composerIcon: ImageVector,
+)
 
 val ApprovalModes = listOf(
-    ApprovalMode(PermissionMode.Ask, "Ask", "Approve each tool call, or allow a tool for the session", Icons.Rounded.PanTool),
-    ApprovalMode(PermissionMode.Auto, "Auto", "Run everything automatically, ask before deleting", Icons.Rounded.GppGood),
-    ApprovalMode(PermissionMode.Plan, "Plan", "Describe the steps, run nothing", Icons.Rounded.Checklist),
-    ApprovalMode(PermissionMode.ReadOnly, "Read only", "Hide tools that can change files", Icons.Rounded.Lock),
+    ApprovalMode(PermissionMode.Ask, "Ask", "Approve each tool call, or allow a tool for the session", Icons.Rounded.PanTool, Icons.Outlined.PanTool),
+    ApprovalMode(PermissionMode.Auto, "Auto", "Run everything automatically, ask before deleting", Icons.Rounded.GppGood, Icons.Outlined.GppGood),
+    ApprovalMode(PermissionMode.Plan, "Plan", "Describe the steps, run nothing", Icons.Rounded.Checklist, Icons.Outlined.Checklist),
+    ApprovalMode(PermissionMode.ReadOnly, "Read only", "Hide tools that can change files", Icons.Rounded.Lock, Icons.Outlined.Lock),
 )
 
 /**
@@ -58,7 +69,13 @@ fun ApprovalButton(mode: PermissionMode?, enabled: Boolean, onMode: (PermissionM
     Box(modifier) {
         IconButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.size(44.dp)) {
             AnimatedContent(current, transitionSpec = { glassTurn() }, label = "approval icon") { m ->
-                Icon(m.icon, contentDescription = "Tool approvals: ${m.label}", modifier = Modifier.size(22.dp))
+                // Outlined and a little smaller, in the same quiet tone as "+"
+                Icon(
+                    m.composerIcon,
+                    contentDescription = "Tool approvals: ${m.label}",
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         DropdownMenu(
