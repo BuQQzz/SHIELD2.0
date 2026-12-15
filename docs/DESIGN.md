@@ -53,6 +53,7 @@ Native Kotlin with Jetpack Compose and Material 3 Expressive, in `android/`. The
 - **Gemini-style, following the system theme.** Light is the reference design. Dark uses the same tokens.
 - **No border lines.** Chips, the composer, cards and settings groups are lifted with tonal surfaces, soft shadows and a faint top highlight (`Modifier.lifted` in `ui/theme/Elevation.kt`).
 - **A soft glow from the wallpaper colour** along the bottom edge (dynamic colour).
+- **Blur behind what's in front**, as in Android's Expressive shade. While the drawer, a card (models, PCs), a menu, a sheet or a dialog is open, the screen under it goes soft, with a scrim at half Material's strength (`ui/theme/Backdrop.kt`). The drawer's blur follows the finger. Anything new that opens in front calls `BlurBehind()`.
 - **The model picker is the screen title.** The SHIELD mark is our own shield shape.
 - **Home**: a centred greeting, a connection chip, three suggestions and a large floating composer. Chats live in a drawer.
 

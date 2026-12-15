@@ -54,6 +54,7 @@ import androidx.compose.ui.window.PopupProperties
 import dev.shield.android.chat.ModelPanel
 import dev.shield.android.protocol.ModelInfo
 import dev.shield.android.protocol.ModelLoadState
+import dev.shield.android.ui.theme.BlurBehind
 import dev.shield.android.ui.theme.Glass
 import dev.shield.android.ui.theme.LocalShieldColors
 import dev.shield.android.ui.theme.glassFold
@@ -139,6 +140,8 @@ private fun ModelCard(
     onLoad: (ModelInfo) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // The screen behind goes soft while the card is open
+    BlurBehind(open)
     val shown = remember { MutableTransitionState(false) }
     shown.targetState = open
     if (!shown.currentState && !shown.targetState) return

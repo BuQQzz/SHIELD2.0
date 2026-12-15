@@ -7,7 +7,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.AnimatedContent
 import dev.shield.android.ui.theme.glassTurn
 import android.content.Intent
-import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -23,6 +22,7 @@ import dev.shield.android.chat.TurnNotifier
 import dev.shield.android.data.ConnState
 import dev.shield.android.ui.home.HomeScreen
 import dev.shield.android.ui.pair.PairScreen
+import dev.shield.android.ui.theme.BackdropRoot
 import dev.shield.android.ui.theme.ShieldTheme
 
 private enum class Screen { Intro, Pair, Home }
@@ -36,8 +36,9 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleLink(intent)
         setContent {
             ShieldTheme {
-                // Test tags double as view ids, for the :benchmark module's UiAutomator
-                Box(Modifier.semantics { testTagsAsResourceId = true }) {
+                // Test tags double as view ids, for the :benchmark module's UiAutomator.
+                // The root goes soft behind whatever opens in front of it.
+                BackdropRoot(Modifier.semantics { testTagsAsResourceId = true }) {
                     val pairing by vm.pairing.collectAsState()
                     val conn by vm.conn.collectAsState()
                     val refused = conn as? ConnState.Refused
