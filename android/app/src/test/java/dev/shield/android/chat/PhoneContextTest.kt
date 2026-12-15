@@ -3,6 +3,7 @@ package dev.shield.android.chat
 import dev.shield.android.local.ContextUse
 import dev.shield.android.local.PhoneEngine
 import dev.shield.android.local.Said
+import dev.shield.android.protocol.Role
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -60,5 +61,53 @@ class PhoneContextTest {
         assertEquals("The start of this chat is out of view", note?.title)
         assertTrue(note!!.body.contains("first 6 messages"))
         assertNull(contextNote(null, ContextUse(limit, limit), emptySet()))
+    }
+
+    private fun msg(role: Role, text: String) = UiMessage(text.take(8) + role, role, text)
+
+    @Test
+    fun thePartsAddUpToTheRuntimesCount() {
+        val messages = listOf(msg(Role.User, "q".repeat(600)), msg(Role.Assistant, "a".repeat(1500)))
+        val parts = contextParts(ContextUse(2000, limit), messages)
+        assertEquals(2000, parts.instructions + parts.yours + parts.replies)
+        assertEquals("the instructions keep their size", PhoneEngine.INSTRUCTION_TOKENS, parts.instructions)
+        assertTrue("replies are the biggest: $parts", parts.replies > parts.yours && parts.yours > parts.instructions)
+    }
+
+    @Test
+    fun messagesOutOfViewDontCount() {
+        val messages = listOf(msg(Role.User, "old ".repeat(500)), msg(Role.Assistant, "old answer"), msg(Role.User, "new"), msg(Role.Assistant, "reply"))
+        val all = contextParts(ContextUse(400, limit), messages)
+        val trimmed = contextParts(ContextUse(400, limit, dropped = 2), messages)
+        assertTrue(trimmed.yours < all.yours)
+        assertEquals(ContextParts(0, 0, 0), contextParts(ContextUse(0, limit), messages))
+    }
+
+    @Test
+    fun theRingFollowsTheReplyAndStopsAtTheLimit() {
+        val before = ContextUse(1000, limit, dropped = 4)
+        val live = liveContext(before, "a question", 20)
+        assertTrue(live.used > 1020)
+        assertEquals(4, live.dropped)
+        assertEquals(limit, liveContext(ContextUse(limit - 5, limit), "q", 50).used)
+        assertTrue(liveContext(null, "hi", 1).used > PhoneEngine.INSTRUCTION_TOKENS)
+    }
+
+    @Test
+    fun tokenCountsReadShort() {
+        assertEquals("412", tokensShort(412))
+        assertEquals("1K", tokensShort(1024))
+        assertEquals("7.2K", tokensShort(7400))
+        assertEquals("16K", tokensShort(limit))
+        assertEquals("13.6K", tokensShort(13950))
+        assertEquals("11.5K", tokensShort(11800))
+    }
+
+    @Test
+    fun theSheetSaysWhatTheFillMeans() {
+        assertTrue(contextAdvice(ContextUse(100, limit)).startsWith("Plenty of room"))
+        assertTrue(contextAdvice(ContextUse(limit * 7 / 10, limit)).startsWith("Over half full"))
+        assertTrue(contextAdvice(ContextUse(limit * 9 / 10, limit)).startsWith("Nearly full"))
+        assertTrue(contextAdvice(ContextUse(limit / 2, limit, dropped = 1)).contains("first message of"))
     }
 }

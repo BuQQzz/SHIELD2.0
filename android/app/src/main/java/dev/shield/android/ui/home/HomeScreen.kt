@@ -9,7 +9,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import dev.shield.android.protocol.PermissionMode
-import dev.shield.android.protocol.Role
 import dev.shield.android.ui.settings.SettingsScreen
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideOutHorizontally
@@ -191,6 +190,9 @@ fun HomeScreen(vm: ShieldViewModel) {
         else statusNote(conn, lastOffline, model, pairing?.pcName, chat.busy)
     ) ?: if (chat.busy) null else contextNote(chat.chatId, chat.context, contextSeen)
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var contextOpen by rememberSaveable { mutableStateOf(false) }
+    // How full the phone's model is with this chat, as a ring by its name
+    val ring = chat.context?.takeIf { !chat.isCode }
     val scheme = MaterialTheme.colorScheme
     val drawer = rememberDrawerState(DrawerValue.Closed)
     // The drawer sheet's width, for how far out it is
@@ -307,6 +309,9 @@ fun HomeScreen(vm: ShieldViewModel) {
                 Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding().navigationBarsPadding().imePadding()) {
                     TopBar(
                         title = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            // Balances the ring, so the name stays centred
+                            if (ring != null) Spacer(Modifier.size(40.dp))
                             ModelPicker(
                                 panel = model,
                                 connected = conn is ConnState.Connected,
@@ -322,6 +327,8 @@ fun HomeScreen(vm: ShieldViewModel) {
                                 ),
                                 openRequests = pickModel,
                             )
+                            if (ring != null) ContextRing(ring, onClick = { contextOpen = true })
+                            }
                         },
                         onMenu = if (wide) null else ({ scope.launch { drawer.open() } }),
                         hosts = { if (pairing != null) HostPicker(conn, pairing, onRetry = vm::reconnect) },
@@ -394,12 +401,9 @@ fun HomeScreen(vm: ShieldViewModel) {
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             item { Spacer(Modifier.height(4.dp)) }
-                            val latest = chat.messages.lastOrNull { it.role == Role.Assistant }?.id
                             items(chat.messages, key = { it.id }) { m ->
                                 // New messages fade in; the rest glide to make room
-                                Box(Modifier.animateItem(Glass.fade(), glassPlacement, Glass.fade()).reading()) {
-                                    MessageRow(m, chat.context.takeIf { m.id == latest })
-                                }
+                                Box(Modifier.animateItem(Glass.fade(), glassPlacement, Glass.fade()).reading()) { MessageRow(m) }
                             }
                             item { Spacer(Modifier.height(8.dp)) }
                         }
@@ -481,6 +485,11 @@ fun HomeScreen(vm: ShieldViewModel) {
             onPairPc = vm::pairWithPc,
         )
     }
+    if (contextOpen && ring != null) {
+        ContextSheet(ring, chat.messages, phone.model?.name, onNewChat = startNew, onClose = { contextOpen = false })
+    }
+    // Closed with its chat, so it doesn't come back with the next one
+    LaunchedEffect(ring == null) { if (ring == null) contextOpen = false }
     if (newSessionOpen) {
         NewSessionSheet(
             projects = projects,

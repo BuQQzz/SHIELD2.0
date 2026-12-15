@@ -193,8 +193,8 @@ class PhoneEngine(private val cacheDir: String) {
         /** Kept free for the answer */
         private const val RESERVE = 2_048
 
-        /** The instructions, about */
-        private const val INSTRUCTION_TOKENS = 120
+        /** The instructions and the chat's opening markers, about */
+        const val INSTRUCTION_TOKENS = 120
 
         /**
          * A cautious guess at [text]'s tokens: about 4 characters each in

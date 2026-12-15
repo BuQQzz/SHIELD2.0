@@ -189,7 +189,8 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
     /**
      * Writes the reply to the message [chat] just sent ([ChatState.sent]):
      * each frame goes to [apply], from whichever thread has it, and how
-     * full the chat is now to [onContext], just before the turn ends.
+     * full the chat is to [onContext]: a guess as the reply comes, then the
+     * runtime's own count just before the turn ends.
      */
     fun send(
         chat: ChatState,
@@ -218,7 +219,11 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
                     loading?.join()
                 }
                 (_panel.value.engine as? EngineState.Failed)?.let { throw NotStarted(it.reason) }
-                engine.reply(chatId, history, text, stop) { apply(TurnToken(turnId, seq.getAndIncrement(), it)) }
+                engine.reply(chatId, history, text, stop) { piece ->
+                    val n = seq.getAndIncrement()
+                    apply(TurnToken(turnId, n, piece))
+                    if (n % 4 == 0) onContext(chatId, liveContext(chat.context, text, n + 1))
+                }
             }
             if (running?.first == turnId) running = null
             val title = if (chat.chatId == null) titleOf(text) else null
