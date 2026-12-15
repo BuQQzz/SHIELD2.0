@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import dev.shield.android.protocol.PermissionMode
+import dev.shield.android.protocol.Role
 import dev.shield.android.ui.settings.SettingsScreen
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideOutHorizontally
@@ -120,6 +121,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.shield.android.chat.ShieldViewModel
+import dev.shield.android.chat.contextNote
 import dev.shield.android.chat.phoneNote
 import dev.shield.android.chat.statusNote
 import dev.shield.android.local.FileState
@@ -183,8 +185,11 @@ fun HomeScreen(vm: ShieldViewModel) {
     }
     var pickModel by remember { mutableStateOf(0) }
     // With no PC paired, or chats on the phone, the phone's model is what counts
-    val note = if (onPhone || pairing == null) phoneNote(phone, chat.busy)
-    else statusNote(conn, lastOffline, model, pairing?.pcName, chat.busy)
+    val contextSeen by vm.contextNotesSeen.collectAsState()
+    val note = (
+        if (onPhone || pairing == null) phoneNote(phone, chat.busy)
+        else statusNote(conn, lastOffline, model, pairing?.pcName, chat.busy)
+    ) ?: if (chat.busy) null else contextNote(chat.chatId, chat.context, contextSeen)
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -389,9 +394,12 @@ fun HomeScreen(vm: ShieldViewModel) {
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             item { Spacer(Modifier.height(4.dp)) }
+                            val latest = chat.messages.lastOrNull { it.role == Role.Assistant }?.id
                             items(chat.messages, key = { it.id }) { m ->
                                 // New messages fade in; the rest glide to make room
-                                Box(Modifier.animateItem(Glass.fade(), glassPlacement, Glass.fade()).reading()) { MessageRow(m) }
+                                Box(Modifier.animateItem(Glass.fade(), glassPlacement, Glass.fade()).reading()) {
+                                    MessageRow(m, chat.context.takeIf { m.id == latest })
+                                }
                             }
                             item { Spacer(Modifier.height(8.dp)) }
                         }
@@ -409,7 +417,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                     var lastNote by remember { mutableStateOf(note) }
                     if (note != null) lastNote = note
                     AnimatedVisibility(note != null && chat.approval == null, enter = glassPartIn(), exit = glassPartOut()) {
-                        lastNote?.let { Box(Modifier.reading()) { StatusCard(it, onRetry = vm::reconnect, onChooseModel = { pickModel++ }) } }
+                        lastNote?.let { Box(Modifier.reading()) { StatusCard(it, onRetry = vm::reconnect, onChooseModel = { pickModel++ }, onNewChat = startNew, onDismiss = vm::dismissContextNote) } }
                     }
                     AnimatedVisibility(chat.notice != null, enter = glassPartIn(), exit = glassPartOut()) {
                         Text(

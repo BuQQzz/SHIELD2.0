@@ -17,12 +17,25 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 
 /** Which part of the phone runs the model */
 enum class Chip { Gpu, Cpu }
 
 /** One message of a chat, as the model is given it */
 data class Said(val user: Boolean, val text: String)
+
+/**
+ * How full a chat is: [used] of the [limit] tokens the model holds at
+ * once. [dropped]: its first messages, out of the model's view to make room.
+ */
+@Serializable
+data class ContextUse(val used: Int, val limit: Int, val dropped: Int = 0) {
+    val percent: Int get() = if (used <= 0) 0 else (used * 100 / limit).coerceIn(1, 100)
+}
+
+/** A reply's end: its stats and the chat's fill, both null when it was stopped */
+data class Reply(val stats: Stats?, val context: ContextUse?, val stopped: Boolean)
 
 /**
  * Runs one phone model at a time with Google's LiteRT-LM. Every call into
@@ -42,6 +55,9 @@ class PhoneEngine(private val cacheDir: String) {
 
     /** The chat [conversation] holds, and how many of its messages */
     private var holds: Pair<String, Int>? = null
+
+    /** How many of that chat's first messages it left out to fit */
+    private var dropped = 0
 
     /** Loads [file], on the GPU when the phone has one that works, else the CPU */
     @OptIn(ExperimentalApi::class)
@@ -85,8 +101,8 @@ class PhoneEngine(private val cacheDir: String) {
 
     /**
      * Writes the reply to [text] in [chatId], whose earlier messages are
-     * [history], handing each piece to [onText] as it comes. Returns the
-     * reply's stats, or null when [stop] was set and it was cut short.
+     * [history], handing each piece to [onText] as it comes. A chat too
+     * long for the window loses its first messages from the model's view.
      */
     @OptIn(ExperimentalApi::class)
     suspend fun reply(
@@ -95,10 +111,10 @@ class PhoneEngine(private val cacheDir: String) {
         text: String,
         stop: AtomicBoolean,
         onText: (String) -> Unit,
-    ): Stats? {
+    ): Reply {
         val done = CompletableDeferred<Unit>()
         val conv = withContext(worker) {
-            val c = conversationFor(chatId, history)
+            val c = conversationFor(chatId, history, text)
             val cancelled = AtomicBoolean(false)
             c.sendMessageAsync(
                 Message.user(text),
@@ -129,7 +145,7 @@ class PhoneEngine(private val cacheDir: String) {
             when {
                 stop.get() -> {
                     dropConversation()
-                    null
+                    Reply(null, null, stopped = true)
                 }
                 failure != null -> {
                     dropConversation()
@@ -137,38 +153,77 @@ class PhoneEngine(private val cacheDir: String) {
                 }
                 else -> {
                     holds = chatId to history.size + 2
-                    runCatching { conv.getBenchmarkInfo() }.getOrNull()?.let {
+                    val stats = runCatching { conv.getBenchmarkInfo() }.getOrNull()?.let {
                         Stats(it.lastDecodeTokenCount, it.lastDecodeTokensPerSecond)
                     }
+                    val used = runCatching { conv.getTokenCount() }.getOrNull()
+                    Reply(stats, used?.let { ContextUse(it, MAX_TOKENS, dropped) }, stopped = false)
                 }
             }
         }
     }
 
-    private fun conversationFor(chatId: String, history: List<Said>): Conversation {
+    private fun conversationFor(chatId: String, history: List<Said>, text: String): Conversation {
         val e = engine ?: error("No model is loaded on this phone.")
-        conversation?.takeIf { holds == chatId to history.size }?.let { return it }
+        conversation?.takeIf { holds == chatId to history.size }?.let { c ->
+            // Room for the question and a long answer, else start it again shorter
+            val used = runCatching { c.getTokenCount() }.getOrDefault(MAX_TOKENS)
+            if (used + estimate(text) + RESERVE <= MAX_TOKENS) return c
+        }
         dropConversation()
+        val from = keepFrom(history, text)
         val c = e.createConversation(
             ConversationConfig(
                 systemInstruction = Contents.of(INSTRUCTIONS),
-                initialMessages = history.map { if (it.user) Message.user(it.text) else Message.model(it.text) },
+                initialMessages = history.drop(from).map { if (it.user) Message.user(it.text) else Message.model(it.text) },
                 // Straight to the answer: thinking first is slow on a phone
                 thinkingConfig = ThinkingConfig(enableThinking = false),
             ),
         )
         conversation = c
         holds = chatId to history.size
+        dropped = from
         return c
     }
 
     companion object {
-        /** The most a chat can hold, question and answers together */
-        const val MAX_TOKENS = 8192
+        /** The most a chat can hold at once, questions and answers together */
+        const val MAX_TOKENS = 16_384
+
+        /** Kept free for the answer */
+        private const val RESERVE = 2_048
+
+        /** The instructions, about */
+        private const val INSTRUCTION_TOKENS = 120
+
+        /**
+         * A cautious guess at [text]'s tokens: about 4 characters each in
+         * English, so 3 leaves room for code and other languages.
+         */
+        fun estimate(text: String) = text.length / 3 + 4
+
+        /**
+         * Where a chat's messages start for the model: all of them if they
+         * fit, else the newest that fill half the window (so it isn't
+         * trimmed again at once), starting at a question.
+         */
+        fun keepFrom(history: List<Said>, text: String): Int {
+            val fixed = INSTRUCTION_TOKENS + estimate(text) + RESERVE
+            if (fixed + history.sumOf { estimate(it.text) } <= MAX_TOKENS) return 0
+            var room = MAX_TOKENS / 2 - fixed
+            var from = history.size
+            while (from > 0 && room - estimate(history[from - 1].text) >= 0) {
+                room -= estimate(history[from - 1].text)
+                from--
+            }
+            while (from < history.size && !history[from].user) from++
+            return from
+        }
 
         private const val INSTRUCTIONS =
-            "You are SHIELD, a private assistant that runs entirely on this phone: nothing the user writes leaves it. " +
-                "You can't browse the web, read files or use other apps, so say so plainly if asked. " +
-                "Answer in plain words, briefly unless asked for detail. Use Markdown for lists, tables and code."
+            "You are SHIELD, a friendly assistant that runs entirely on this phone, so nothing the user writes leaves it. " +
+                "You can't browse the web, read files or use other apps; if asked, say so kindly and offer what you can do. " +
+                "Talk naturally and warmly, like a helpful friend. Keep answers short unless the user asks for more. " +
+                "Use Markdown for lists, tables and code."
     }
 }

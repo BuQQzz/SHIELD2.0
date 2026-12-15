@@ -375,7 +375,16 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     }.also { NotificationActions.handler = it }
 
     /** The app came on screen or left it: decides whether a finished reply gets a notification */
-    fun setForeground(on: Boolean) = notifier.setForeground(on)
+    fun setForeground(on: Boolean) {
+        notifier.setForeground(on)
+        phone.foreground(on)
+    }
+
+    /** "Not now" on a chat's nearly-full card: hidden for that chat at that stage */
+    private val _contextNotesSeen = MutableStateFlow<Set<String>>(emptySet())
+    val contextNotesSeen: StateFlow<Set<String>> = _contextNotesSeen.asStateFlow()
+
+    fun dismissContextNote(key: String) = _contextNotesSeen.update { it + key }
 
     /** From a notification: the chat it was about, unless it's already open */
     fun openFromNotification(chatId: String?) {
@@ -416,7 +425,9 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         _chat.update { it.sent(requestId, clientId, t) }
         // A phone chat, or a new chat while chats run on the phone, never goes to the PC
         if (PhoneChats.owns(before.chatId) || (before.chatId == null && !before.isCode && phone.onPhone)) {
-            phone.send(_chat.value, requestId, clientId, t, ::applyPhone)
+            phone.send(_chat.value, requestId, clientId, t, ::applyPhone) { id, context ->
+                _chat.update { if (it.chatId == id) it.copy(context = context) else it }
+            }
             return
         }
         // A new chat's pick goes with its first message; an existing chat's
@@ -563,7 +574,8 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
             val saved = phone.open(chatId)
             _chat.update {
                 if (it.chatId != chatId || !it.loading) it
-                else saved?.let(it::apply) ?: it.copy(loading = false, notice = "This chat isn't on the phone any more.")
+                else saved?.let { (frame, context) -> it.apply(frame).copy(context = context) }
+                    ?: it.copy(loading = false, notice = "This chat isn't on the phone any more.")
             }
         }
     }
@@ -593,7 +605,7 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
             folder = c.folder ?: known?.folder,
         )
         val messages = c.saved(now)
-        if (onPhone) return phone.save(summary, messages)
+        if (onPhone) return phone.save(summary, messages, c.context)
         list.update { l -> listOf(summary) + l.filterNot { it.id == chatId } }
         viewModelScope.launch(disk) { cache.saveChat(summary, messages) }
     }

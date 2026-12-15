@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.core.content.edit
 import dev.shield.android.data.ChatCache
 import dev.shield.android.local.Chip
+import dev.shield.android.local.ContextUse
 import dev.shield.android.local.FileState
 import dev.shield.android.local.ModelFiles
 import dev.shield.android.local.PhoneEngine
@@ -28,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -80,6 +82,9 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
     /** The reply being written, to stop it */
     private var running: Pair<String, AtomicBoolean>? = null
     private var loading: Job? = null
+
+    /** Unloads the model once SHIELD has been in the background a while */
+    private var idle: Job? = null
 
     init {
         scope.launch {
@@ -160,10 +165,40 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
     }
 
     /**
-     * Writes the reply to the message [chat] just sent ([ChatState.sent]):
-     * each frame goes to [apply], from whichever thread has it.
+     * In the background the model gives its memory back after a few
+     * minutes (never mid-reply); back in front, it loads again, so the
+     * next message doesn't wait for it.
      */
-    fun send(chat: ChatState, requestId: String, clientId: String, text: String, apply: (Frame) -> Unit) {
+    fun foreground(on: Boolean) {
+        idle?.cancel()
+        if (on) {
+            val m = _panel.value.model ?: return
+            if (_panel.value.file(m) == FileState.Ready && _panel.value.engine == EngineState.Idle) load()
+            return
+        }
+        if (_panel.value.active == null) return
+        idle = scope.launch {
+            delay(IDLE_MS)
+            while (running != null) delay(10_000)
+            loading?.cancel()
+            engine.unload()
+            _panel.update { it.copy(engine = EngineState.Idle) }
+        }
+    }
+
+    /**
+     * Writes the reply to the message [chat] just sent ([ChatState.sent]):
+     * each frame goes to [apply], from whichever thread has it, and how
+     * full the chat is now to [onContext], just before the turn ends.
+     */
+    fun send(
+        chat: ChatState,
+        requestId: String,
+        clientId: String,
+        text: String,
+        apply: (Frame) -> Unit,
+        onContext: (chatId: String, ContextUse) -> Unit,
+    ) {
         val chatId = chat.chatId ?: (PREFIX + UUID.randomUUID())
         val turnId = UUID.randomUUID().toString()
         // Everything before the question and its empty reply
@@ -187,10 +222,11 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
             }
             if (running?.first == turnId) running = null
             val title = if (chat.chatId == null) titleOf(text) else null
+            result.getOrNull()?.context?.let { onContext(chatId, it) }
             apply(
                 result.fold(
-                    { stats ->
-                        TurnEnded(turnId, if (stats == null && stop.get()) TurnOutcome.Stopped else TurnOutcome.Done, stats = stats, title = title)
+                    { reply ->
+                        TurnEnded(turnId, if (reply.stopped) TurnOutcome.Stopped else TurnOutcome.Done, stats = reply.stats, title = title)
                     },
                     { e -> TurnEnded(turnId, TurnOutcome.Failed, error = failure(e), title = title) },
                 ),
@@ -202,14 +238,14 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
         running?.takeIf { it.first == turnId }?.second?.set(true)
     }
 
-    /** A saved phone chat, as a chat frame */
-    suspend fun open(chatId: String): Chat? = withContext(disk) {
-        cache.chat(chatId)?.let { Chat("", it.chat, it.messages) }
+    /** A saved phone chat, as a chat frame, and how full it was */
+    suspend fun open(chatId: String): Pair<Chat, ContextUse?>? = withContext(disk) {
+        cache.chat(chatId)?.let { Chat("", it.chat, it.messages) to it.context }
     }
 
-    fun save(summary: ChatSummary, messages: List<Message>) {
+    fun save(summary: ChatSummary, messages: List<Message>, context: ContextUse?) {
         _chats.update { l -> listOf(summary) + l.filterNot { it.id == summary.id } }
-        scope.launch(disk) { cache.saveChat(summary, messages) }
+        scope.launch(disk) { cache.saveChat(summary, messages, context) }
     }
 
     /** Why the model didn't start, in plain words; the library's own after a colon */
@@ -246,6 +282,7 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
         private const val OWNER = "this-phone"
         private const val ACTIVE = "active-model"
         private const val PHONE_ONLY = "phone-only"
+        private const val IDLE_MS = 5 * 60_000L
 
         fun owns(chatId: String?) = chatId?.startsWith(PREFIX) == true
 

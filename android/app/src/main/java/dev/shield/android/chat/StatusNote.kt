@@ -1,6 +1,7 @@
 package dev.shield.android.chat
 
 import dev.shield.android.data.ConnState
+import dev.shield.android.local.ContextUse
 import dev.shield.android.local.FileState
 import dev.shield.android.protocol.ModelLoadState
 
@@ -14,8 +15,10 @@ data class StatusNote(
     val action: Action?,
     /** Off while a try is already under way; kept so the card doesn't jump */
     val actionEnabled: Boolean = true,
+    /** Offers "Not now", which hides it under this key */
+    val dismissKey: String? = null,
 ) {
-    enum class Action { Retry, ChooseModel }
+    enum class Action { Retry, ChooseModel, NewChat }
 }
 
 /**
@@ -101,3 +104,30 @@ fun phoneNote(phone: PhonePanel, busy: Boolean): StatusNote? {
 fun gigabytes(bytes: Long): String = "%.1f GB".format(bytes / 1e9)
 
 fun percent(done: Long, total: Long): Int = if (total <= 0) 0 else (done * 100 / total).toInt().coerceIn(0, 100)
+
+/**
+ * A phone chat near the end of what its model holds at once: past 80%, and
+ * again once its first messages are out of view. Each can be put off.
+ */
+fun contextNote(chatId: String?, context: ContextUse?, seen: Set<String>): StatusNote? {
+    if (chatId == null || context == null) return null
+    val window = "${context.limit / 1024}K"
+    val note = when {
+        context.dropped > 0 -> StatusNote(
+            "The start of this chat is out of view",
+            "The phone's model holds $window tokens at once, so it no longer sees the first " +
+                (if (context.dropped == 1) "message" else "${context.dropped} messages") + ". A new chat starts fresh.",
+            StatusNote.Action.NewChat,
+            dismissKey = "$chatId:dropped",
+        )
+        context.percent >= 80 -> StatusNote(
+            "This chat is nearly full",
+            "It's using ${context.percent}% of the $window tokens the phone's model holds at once. " +
+                "After that, its first messages drop out of view.",
+            StatusNote.Action.NewChat,
+            dismissKey = "$chatId:full",
+        )
+        else -> null
+    }
+    return note?.takeUnless { it.dismissKey in seen }
+}

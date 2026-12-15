@@ -1,5 +1,6 @@
 package dev.shield.android.data
 
+import dev.shield.android.local.ContextUse
 import dev.shield.android.protocol.ChatSummary
 import dev.shield.android.protocol.Message
 import dev.shield.android.protocol.ProtocolJson
@@ -20,7 +21,12 @@ import kotlinx.serialization.Serializable
  */
 class ChatCache(private val dir: File) {
     @Serializable
-    data class SavedChat(val chat: ChatSummary, val messages: List<Message>)
+    data class SavedChat(
+        val chat: ChatSummary,
+        val messages: List<Message>,
+        /** How full it was after its last reply: phone chats only */
+        val context: ContextUse? = null,
+    )
 
     @Serializable
     private data class SavedList(
@@ -80,10 +86,10 @@ class ChatCache(private val dir: File) {
 
     /** Saves a chat and puts it first in the list, as the PC would */
     @Synchronized
-    fun saveChat(chat: ChatSummary, messages: List<Message>) {
+    fun saveChat(chat: ChatSummary, messages: List<Message>, context: ContextUse? = null) {
         if (owner == null) return
         chatDir.mkdirs()
-        write(File(chatDir, fileName(chat.id)), ProtocolJson.encodeToString(SavedChat.serializer(), SavedChat(chat, messages)))
+        write(File(chatDir, fileName(chat.id)), ProtocolJson.encodeToString(SavedChat.serializer(), SavedChat(chat, messages, context)))
         edit { saved ->
             val list = if (chat.isCode) saved.sessions else saved.chats
             val known = list.firstOrNull { it.id == chat.id }

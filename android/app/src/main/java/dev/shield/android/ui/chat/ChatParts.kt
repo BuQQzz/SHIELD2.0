@@ -5,6 +5,7 @@ import kotlin.math.sin
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
+import dev.shield.android.local.ContextUse
 import dev.shield.android.ui.theme.Glass
 import dev.shield.android.ui.theme.glassPartIn
 import dev.shield.android.ui.theme.glassPartOut
@@ -68,8 +69,8 @@ import dev.shield.android.ui.theme.LocalShieldColors
 import dev.shield.android.ui.theme.lifted
 
 @Composable
-fun MessageRow(m: UiMessage) {
-    if (m.role == Role.User) UserBubble(m.text) else Reply(m)
+fun MessageRow(m: UiMessage, context: ContextUse? = null) {
+    if (m.role == Role.User) UserBubble(m.text) else Reply(m, context)
 }
 
 @Composable
@@ -94,7 +95,7 @@ private fun UserBubble(text: String) {
 
 /** The reply: tool steps in one collapsible with a live label, then the text, then stats. */
 @Composable
-private fun Reply(m: UiMessage) {
+private fun Reply(m: UiMessage, context: ContextUse?) {
     val scheme = MaterialTheme.colorScheme
     val shown = rememberRevealedLength(m.id, m.text, m.live)
     val writing = shown < m.text.length
@@ -116,6 +117,8 @@ private fun Reply(m: UiMessage) {
                     buildString {
                         append("${s.tokens} tokens")
                         s.tokensPerSecond?.let { append(" · ${"%.1f".format(it)} tok/s") }
+                        // Under the latest reply of a phone chat: how full the model is
+                        context?.let { append(" · ${it.percent}% of context") }
                     },
                     Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.labelSmall,
