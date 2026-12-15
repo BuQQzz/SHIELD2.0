@@ -49,7 +49,8 @@ fun groupSessions(sessions: List<ChatSummary>, projects: List<ProjectSummary>?):
 
 /**
  * The drawer: a Chat / Code switch when the PC can do Code, then that
- * view's list, then a round Settings button.
+ * view's list, then a round Settings button. The side list on a tablet
+ * draws its own buttons, so it leaves out the [footer].
  */
 @Composable
 fun ColumnScope.DrawerContent(
@@ -65,6 +66,7 @@ fun ColumnScope.DrawerContent(
     onOpen: (String) -> Unit,
     onNewSession: () -> Unit,
     onSettings: () -> Unit,
+    footer: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     if (codeSupported) {
@@ -136,7 +138,7 @@ fun ColumnScope.DrawerContent(
         }
     }
     // A round button at the bottom left, as in the design: no divider line
-    RoundIconButton(
+    if (footer) RoundIconButton(
         Icons.Rounded.Settings,
         "Settings",
         onSettings,

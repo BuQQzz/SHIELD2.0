@@ -66,9 +66,9 @@ import dev.shield.android.ui.theme.LocalShieldColors
 import dev.shield.android.ui.theme.glassPartIn
 import dev.shield.android.ui.theme.glassPartOut
 import dev.shield.android.ui.theme.lifted
+import dev.shield.android.ui.theme.IconBadge
 import dev.shield.android.ui.theme.RoundIconButton
 import dev.shield.android.ui.home.BottomGlow
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 
 /**
@@ -257,14 +257,6 @@ private fun Section(title: String) {
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
     )
-}
-
-/** A round tonal badge behind a row's icon, the same in every card */
-@Composable
-private fun IconBadge(icon: ImageVector, container: Color, content: Color) {
-    Box(Modifier.size(44.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = content)
-    }
 }
 
 @Composable

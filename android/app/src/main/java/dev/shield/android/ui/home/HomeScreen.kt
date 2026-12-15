@@ -136,12 +136,17 @@ import dev.shield.android.ui.theme.blurredScrim
 import dev.shield.android.ui.theme.openFraction
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.fillMaxHeight
+import dev.shield.android.ui.theme.isWide
+import dev.shield.android.ui.theme.reading
 import kotlinx.coroutines.launch
 
 /**
  * Home and chat in one screen, as in the v3 mockup: a centered greeting with
  * suggestions until the first message, then the
- * conversation. The drawer holds the chat list.
+ * conversation. The drawer holds the chat list; on a wide screen the list
+ * stays out beside the conversation instead (see SideRail), and the
+ * conversation keeps a reading width.
  */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -178,6 +183,19 @@ fun HomeScreen(vm: ShieldViewModel) {
     // The drawer sheet's width, for how far out it is
     var drawerWidth by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
+    // A tablet in landscape or an open foldable: the chat list stays out
+    val wide = isWide()
+    var railFolded by rememberSaveable { mutableStateOf(false) }
+    val connected = conn is ConnState.Connected
+    LaunchedEffect(wide) { if (wide) drawer.snapTo(DrawerValue.Closed) }
+    // The side list is always in view, so it's reread when it shows, when
+    // the PC answers, and after each turn (a new chat gets its title then)
+    LaunchedEffect(wide, codeView, connected, chat.busy, chat.chatId) {
+        if (wide && connected && !chat.busy) {
+            vm.refreshChats()
+            if (codeView) vm.listProjects()
+        }
+    }
 
     LaunchedEffect(drawer.currentValue, codeView) {
         if (drawer.currentValue == DrawerValue.Open) {
@@ -210,6 +228,8 @@ fun HomeScreen(vm: ShieldViewModel) {
     Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         drawerState = drawer,
+        // Wide, the list is beside the conversation and the drawer never opens
+        gesturesEnabled = !wide,
         scrimColor = blurredScrim,
         drawerContent = {
             ModalDrawerSheet(Modifier.onSizeChanged { drawerWidth = it.width.toFloat() }) {
@@ -245,7 +265,33 @@ fun HomeScreen(vm: ShieldViewModel) {
         ) {
             Box(Modifier.fillMaxSize()) {
                 BottomGlow(Modifier.align(Alignment.BottomCenter))
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                Row(Modifier.fillMaxSize()) {
+                if (wide) {
+                    SideRail(
+                        folded = railFolded,
+                        onFold = { railFolded = it },
+                        onSettings = { settingsOpen = true },
+                    ) {
+                        DrawerContent(
+                            codeSupported = codeSupported,
+                            codeView = codeView,
+                            onCodeView = vm::setCodeView,
+                            chats = chats,
+                            sessions = sessions,
+                            projects = projects.items,
+                            sharing = settings.values?.syncChats != false,
+                            openId = chat.chatId,
+                            onOpen = vm::openChat,
+                            onNewSession = {
+                                vm.listProjects()
+                                newSessionOpen = true
+                            },
+                            onSettings = { settingsOpen = true },
+                            footer = false,
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding().navigationBarsPadding().imePadding()) {
                     TopBar(
                         title = {
                             ModelPicker(
@@ -258,7 +304,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                                 openRequests = pickModel,
                             )
                         },
-                        onMenu = { scope.launch { drawer.open() } },
+                        onMenu = if (wide) null else ({ scope.launch { drawer.open() } }),
                         hosts = { HostPicker(conn, pairing, onRetry = vm::reconnect) },
                         newChat = !chat.busy,
                         onNewChat = startNew,
@@ -280,7 +326,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                     ) { key ->
                     if (key.isEmpty()) {
                         Column(
-                            Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                            Modifier.fillMaxSize().padding(horizontal = 24.dp).reading(),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -331,34 +377,35 @@ fun HomeScreen(vm: ShieldViewModel) {
                             item { Spacer(Modifier.height(4.dp)) }
                             items(chat.messages, key = { it.id }) { m ->
                                 // New messages fade in; the rest glide to make room
-                                Box(Modifier.animateItem(Glass.fade(), glassPlacement, Glass.fade())) { MessageRow(m) }
+                                Box(Modifier.animateItem(Glass.fade(), glassPlacement, Glass.fade()).reading()) { MessageRow(m) }
                             }
                             item { Spacer(Modifier.height(8.dp)) }
                         }
                     }
                     }
                     // The session's plan, folded to one line until opened
-                    chat.plan?.takeIf { chat.isCode && it.steps.isNotEmpty() }?.let { PlanCard(it) }
+                    chat.plan?.takeIf { chat.isCode && it.steps.isNotEmpty() }?.let { PlanCard(it, Modifier.reading()) }
                     // Rises in like a dialog pane; the last one stays drawn while it sinks away
                     var lastApproval by remember { mutableStateOf(chat.approval) }
                     if (chat.approval != null) lastApproval = chat.approval
                     AnimatedVisibility(chat.approval != null, enter = glassRise(), exit = glassSink()) {
-                        lastApproval?.let { ApprovalCard(it, onAllow = { vm.answer(true) }, onDeny = { vm.answer(false) }) }
+                        lastApproval?.let { Box(Modifier.reading()) { ApprovalCard(it, onAllow = { vm.answer(true) }, onDeny = { vm.answer(false) }) } }
                     }
                     // The last note stays drawn while it folds away
                     var lastNote by remember { mutableStateOf(note) }
                     if (note != null) lastNote = note
                     AnimatedVisibility(note != null && chat.approval == null, enter = glassPartIn(), exit = glassPartOut()) {
-                        lastNote?.let { StatusCard(it, onRetry = vm::reconnect, onChooseModel = { pickModel++ }) }
+                        lastNote?.let { Box(Modifier.reading()) { StatusCard(it, onRetry = vm::reconnect, onChooseModel = { pickModel++ }) } }
                     }
                     AnimatedVisibility(chat.notice != null, enter = glassPartIn(), exit = glassPartOut()) {
                         Text(
                             chat.notice.orEmpty(),
-                            Modifier.fillMaxWidth().clickable { vm.dismissNotice() }.padding(horizontal = 24.dp, vertical = 6.dp),
+                            Modifier.reading().clickable { vm.dismissNotice() }.padding(horizontal = 24.dp, vertical = 6.dp),
                             color = scheme.error,
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
+                    Box(Modifier.reading()) {
                     Composer(
                         text = draft,
                         onText = { draft = it },
@@ -380,6 +427,8 @@ fun HomeScreen(vm: ShieldViewModel) {
                         modeEnabled = conn is ConnState.Connected && settings.values != null,
                         onMode = vm::setChatMode,
                     )
+                    }
+                }
                 }
             }
         }
@@ -432,7 +481,8 @@ fun HomeScreen(vm: ShieldViewModel) {
 @Composable
 private fun TopBar(
     title: @Composable () -> Unit,
-    onMenu: () -> Unit,
+    /** Opens the drawer; null where the chat list is already out */
+    onMenu: (() -> Unit)?,
     hosts: @Composable () -> Unit,
     newChat: Boolean,
     onNewChat: () -> Unit,
@@ -443,7 +493,12 @@ private fun TopBar(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onMenu) { Icon(Icons.Rounded.Menu, contentDescription = "Chats") }
+        if (onMenu != null) {
+            IconButton(onClick = onMenu) { Icon(Icons.Rounded.Menu, contentDescription = "Chats") }
+        } else {
+            // Keeps the title centred over the conversation
+            Spacer(Modifier.size(48.dp))
+        }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { title() }
         // While typing, new chat moves up here from beside the message box:
         // it opens a gap and pops in a little past its size, and shrinks away
@@ -503,52 +558,6 @@ private fun Greeting(title: String = "What should SHIELD do?") {
     }
 }
 
-
-@Composable
-private fun Suggestions(onPick: (String) -> Unit) {
-    val items = listOf(
-        "What's taking the most space on my D drive?",
-        "Summarize what changed in my SHIELD repo today",
-        "Search the web for the latest llama.cpp release",
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        items.forEachIndexed { i, s ->
-            val shape = RoundedCornerShape(20.dp)
-            // Bud in one after another, each landing a little past its size
-            val grown = remember { Animatable(0f) }
-            LaunchedEffect(Unit) {
-                delay(180L + 70L * i)
-                grown.animateTo(1f, Glass.rise())
-            }
-            Box(
-                Modifier.graphicsLayer {
-                    val g = grown.value
-                    alpha = g.coerceIn(0f, 1f)
-                    scaleX = 0.86f + 0.14f * g
-                    scaleY = 0.86f + 0.14f * g
-                    translationY = (1f - g) * 14.dp.toPx()
-                },
-            ) {
-            PressScale { interaction ->
-                Surface(
-                    onClick = { onPick(s) },
-                    shape = shape,
-                    color = LocalShieldColors.current.card,
-                    interactionSource = interaction,
-                    modifier = Modifier.fillMaxWidth().lifted(shape, 6.dp),
-                ) {
-                    Text(
-                        s,
-                        Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-            }
-        }
-    }
-}
 
 /**
  * The keyboard's two springs, shared by the message box and the top bar's new
