@@ -63,6 +63,8 @@ The designed patterns. Some are not built yet: the plan doc's tracker says which
 - **Model picker**: tapping the title opens a floating menu with the loaded model and the models on disk, each marked as fitting in the GPU or spilling to RAM, plus a Thinking setting. Switching loads the model on the PC and asks first.
 - **"+" sheet**: large tonal tiles (Photos, Camera, Files), then a list: files on your PC, web search, tools and connectors.
 - **Drawer**: full screen, with search and close at the top, recent chats, a round settings button at the bottom left and New chat at the bottom right.
+- **Round buttons** (`RoundIconButton`): Settings in the drawer and Back in Settings are lifted circles in the card colour. Settings uses the home glow, a centred title and tonal icon badges.
+- **Composer icons** are outlined and in `onSurfaceVariant`, so the approval mode sits as quietly as "+".
 - **Notifications** carry the ongoing turn ("Sending…", "Writing a reply…"), the finished reply with a Reply action, and approvals with Allow and Deny.
 
 ### Motion
@@ -85,7 +87,7 @@ The app's `MotionScheme` maps Material's default, fast and slow specs onto these
 
 Code mode runs SHIELD Code sessions on the PC from the phone. The phone stays a thin client: the session, its folder, file tools, approvals and plan all live on the desktop.
 
-- **Chat / Code switch**: a segmented button at the top of the drawer, shown only when the PC says it supports Code (`welcome.pc.code`). The choice is kept per PC.
+- **Chat / Code switch**: a borderless lifted pill at the top of the drawer, its thumb sliding on the `slide` spring, shown only when the PC says it supports Code (`welcome.pc.code`). The choice is kept per PC.
 - **Code drawer**: New session at the top, then sessions grouped by project, newest first, each with its folder name. With Share chats off on the PC, only sessions started from the phone are listed, and an empty list says so.
 - **New session sheet**: your projects, recent session folders, then "Browse the PC…". The folder browser shows folder names only (never files), with the path, Up and "Use this folder". A folder outside every project becomes a new project on the desktop.
 - **In a session**: a folder chip under the model title, a "What should SHIELD build?" greeting with the full path, the composer hint "Ask SHIELD to work here", and a collapsible read-only Plan card above the approval card. Tool steps, approvals and Stop are the same as in Chat. Editing the plan and Team stay on the desktop.
