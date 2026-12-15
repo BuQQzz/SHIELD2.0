@@ -55,7 +55,7 @@ Native Kotlin with Jetpack Compose and Material 3 Expressive, in `android/`. The
 - **A soft glow from the wallpaper colour** along the bottom edge (dynamic colour).
 - **Blur behind what's in front**, as in Android's Expressive shade. While the drawer, a card (models, PCs), a menu, a sheet or a dialog is open, the screen under it goes soft, with a scrim at half Material's strength (`ui/theme/Backdrop.kt`). The drawer's blur follows the finger. Anything new that opens in front calls `BlurBehind()`.
 - **The model picker is the screen title.** The SHIELD mark is our own shield shape.
-- **Home**: a centred greeting, a connection chip, three suggestions and a large floating composer. Chats live in a drawer.
+- **Home**: a centred greeting, a connection chip, three suggestions and a large floating composer. Chats live in a drawer, or beside the conversation on big screens.
 
 ### Patterns
 
@@ -67,6 +67,15 @@ The designed patterns. Some are not built yet: the plan doc's tracker says which
 - **Round buttons** (`RoundIconButton`): Settings in the drawer and Back in Settings are lifted circles in the card colour. Settings uses the home glow, a centred title and tonal icon badges.
 - **Composer icons** are outlined and in `onSurfaceVariant`, so the approval mode sits as quietly as "+".
 - **Notifications** carry the ongoing turn ("Sending…", "Writing a reply…"), the finished reply with a Reply action, and approvals with Allow and Deny.
+
+### Big screens
+
+A tablet or an open foldable is not a stretched phone (`ui/theme/Layout.kt` has the sizes).
+
+- **From 840 dp wide** (Material's expanded width), the chat list stays out beside the conversation: the drawer's contents in a lifted panel in the drawer's tone, with no divider (`ui/home/SideRail.kt`). Its top button folds it to a strip on the `slide` spring, and Settings stays at the bottom left. New chat stays beside the message box, so there is only one. Below 840 dp the drawer works as on a phone.
+- **A reading width.** The conversation, its cards and the composer grow to 720 dp at most and stay centred (`Modifier.reading()`). Anything new in the conversation column uses it.
+- **Suggestions become tiles** when there is room: three lifted tiles in a row, each with a tonal icon badge.
+- **Planned:** a context pane beside Code turns (the plan, each tool step, approvals) and a "Your PC" card (the model, whether it fits in VRAM, speed). The plan doc's tracker has them.
 
 ### Motion
 
