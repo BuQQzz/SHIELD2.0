@@ -27,6 +27,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import dev.shield.android.ui.theme.BlurBehind
+import dev.shield.android.ui.theme.blurredScrim
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,7 +73,12 @@ fun InviteSheet(invite: InvitePanel, onNewCode: () -> Unit, onClose: () -> Unit)
     val left = expires?.let { it - now }
     val expired = left != null && left <= 0
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    BlurBehind()
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        scrimColor = blurredScrim,
+    ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,

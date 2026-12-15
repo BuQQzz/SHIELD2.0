@@ -1,5 +1,6 @@
 package dev.shield.android.ui.home
 
+import dev.shield.android.ui.theme.BlurBehind
 import dev.shield.android.ui.theme.glassFold
 import dev.shield.android.ui.theme.glassUnfold
 import androidx.compose.animation.AnimatedVisibility
@@ -126,6 +127,8 @@ fun HostPicker(conn: ConnState, pairing: Pairing?, onRetry: () -> Unit) {
  */
 @Composable
 private fun HostCard(open: Boolean, conn: ConnState, pairing: Pairing?, onRetry: () -> Unit, onDismiss: () -> Unit) {
+    // The screen behind goes soft while the card is open
+    BlurBehind(open)
     val shown = remember { MutableTransitionState(false) }
     shown.targetState = open
     if (!shown.currentState && !shown.targetState) return

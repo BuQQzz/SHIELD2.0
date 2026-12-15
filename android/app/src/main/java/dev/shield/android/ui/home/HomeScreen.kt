@@ -131,6 +131,11 @@ import dev.shield.android.ui.code.NewSessionSheet
 import dev.shield.android.ui.code.PlanCard
 import dev.shield.android.ui.theme.LocalShieldColors
 import dev.shield.android.ui.theme.lifted
+import dev.shield.android.ui.theme.blurredBy
+import dev.shield.android.ui.theme.blurredScrim
+import dev.shield.android.ui.theme.openFraction
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -170,6 +175,8 @@ fun HomeScreen(vm: ShieldViewModel) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    // The drawer sheet's width, for how far out it is
+    var drawerWidth by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(drawer.currentValue, codeView) {
@@ -203,8 +210,9 @@ fun HomeScreen(vm: ShieldViewModel) {
     Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         drawerState = drawer,
+        scrimColor = blurredScrim,
         drawerContent = {
-            ModalDrawerSheet {
+            ModalDrawerSheet(Modifier.onSizeChanged { drawerWidth = it.width.toFloat() }) {
                 DrawerContent(
                     codeSupported = codeSupported,
                     codeView = codeView,
@@ -230,7 +238,11 @@ fun HomeScreen(vm: ShieldViewModel) {
             }
         },
     ) {
-        Surface(Modifier.fillMaxSize(), color = scheme.background) {
+        // Home goes soft as the drawer comes out, following the finger
+        Surface(
+            Modifier.fillMaxSize().blurredBy { drawer.openFraction(drawerWidth) },
+            color = scheme.background,
+        ) {
             Box(Modifier.fillMaxSize()) {
                 BottomGlow(Modifier.align(Alignment.BottomCenter))
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {

@@ -2,6 +2,7 @@ package dev.shield.android.ui.settings
 
 import dev.shield.android.ui.home.ApprovalModes
 import androidx.compose.ui.graphics.Color
+import dev.shield.android.ui.theme.BlurBehind
 import dev.shield.android.ui.theme.Glass
 import dev.shield.android.protocol.PermissionMode
 import androidx.compose.material3.RadioButton
@@ -233,6 +234,7 @@ fun SettingsScreen(
     if (invite.open) InviteSheet(invite, onNewCode = onInvite, onClose = onCloseInvite)
 
     if (confirmUnpair) {
+        BlurBehind()
         val pc = pairing?.pcName ?: "this PC"
         AlertDialog(
             onDismissRequest = { confirmUnpair = false },

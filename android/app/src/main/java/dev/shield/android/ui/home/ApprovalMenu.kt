@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import dev.shield.android.protocol.PermissionMode
+import dev.shield.android.ui.theme.BlurBehind
 import dev.shield.android.ui.theme.LocalShieldColors
 import dev.shield.android.ui.theme.glassTurn
 
@@ -78,6 +79,8 @@ fun ApprovalButton(mode: PermissionMode?, enabled: Boolean, onMode: (PermissionM
                 )
             }
         }
+        // The screen behind goes soft while the menu is open
+        BlurBehind(open)
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
