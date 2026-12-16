@@ -42,10 +42,12 @@ class MainActivity : ComponentActivity() {
                     val pairing by vm.pairing.collectAsState()
                     val conn by vm.conn.collectAsState()
                     val refused = conn as? ConnState.Refused
+                    val phone by vm.phonePanel.collectAsState()
                     // The intro plays once per launch; then pairing or home, each
                     // giving way to the next as a page turn
                     var intro by rememberSaveable { mutableStateOf(true) }
-                    val paired = pairing != null && refused == null
+                    // Or no PC at all: chats on the phone's own model
+                    val paired = (pairing != null && refused == null) || phone.phoneOnly
                     val screen = when {
                         intro -> Screen.Intro
                         paired -> Screen.Home
@@ -55,7 +57,7 @@ class MainActivity : ComponentActivity() {
                         when (s) {
                             Screen.Intro -> Intro(onDone = { intro = false })
                             Screen.Home -> HomeScreen(vm)
-                            Screen.Pair -> PairScreen(onLink = vm::pair, refused = refused, pcName = pairing?.pcName)
+                            Screen.Pair -> PairScreen(onLink = vm::pair, refused = refused, pcName = pairing?.pcName, onPhoneOnly = vm::usePhoneOnly)
                         }
                     }
                 }

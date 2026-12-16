@@ -120,7 +120,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.shield.android.chat.ShieldViewModel
+import dev.shield.android.chat.contextNote
+import dev.shield.android.chat.phoneNote
 import dev.shield.android.chat.statusNote
+import dev.shield.android.local.FileState
 import dev.shield.android.ui.brand.ShieldMark
 import dev.shield.android.data.ConnState
 import dev.shield.android.ui.chat.ApprovalCard
@@ -163,6 +166,10 @@ fun HomeScreen(vm: ShieldViewModel) {
     val codeView by vm.codeView.collectAsState()
     val projects by vm.projects.collectAsState()
     val folders by vm.folders.collectAsState()
+    val phone by vm.phonePanel.collectAsState()
+    // Chats run on the phone's own model; its file is there to answer
+    val onPhone = phone.active != null
+    val phoneReady = phone.model?.let { phone.file(it) == FileState.Ready && phone.fits(it) } == true
     var newSessionOpen by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     // A retry under way keeps the can't-reach card and its reason up
@@ -176,8 +183,16 @@ fun HomeScreen(vm: ShieldViewModel) {
         }
     }
     var pickModel by remember { mutableStateOf(0) }
-    val note = statusNote(conn, lastOffline, model, pairing?.pcName, chat.busy)
+    // With no PC paired, or chats on the phone, the phone's model is what counts
+    val contextSeen by vm.contextNotesSeen.collectAsState()
+    val note = (
+        if (onPhone || pairing == null) phoneNote(phone, chat.busy)
+        else statusNote(conn, lastOffline, model, pairing?.pcName, chat.busy)
+    ) ?: if (chat.busy) null else contextNote(chat.chatId, chat.context, contextSeen)
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var contextOpen by rememberSaveable { mutableStateOf(false) }
+    // How full the phone's model is with this chat, as a ring by its name
+    val ring = chat.context?.takeIf { !chat.isCode }
     val scheme = MaterialTheme.colorScheme
     val drawer = rememberDrawerState(DrawerValue.Closed)
     // The drawer sheet's width, for how far out it is
@@ -234,7 +249,7 @@ fun HomeScreen(vm: ShieldViewModel) {
         drawerContent = {
             ModalDrawerSheet(Modifier.onSizeChanged { drawerWidth = it.width.toFloat() }) {
                 DrawerContent(
-                    codeSupported = codeSupported,
+                    codeSupported = codeSupported && !onPhone,
                     codeView = codeView,
                     onCodeView = vm::setCodeView,
                     chats = chats,
@@ -273,7 +288,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                         onSettings = { settingsOpen = true },
                     ) {
                         DrawerContent(
-                            codeSupported = codeSupported,
+                            codeSupported = codeSupported && !onPhone,
                             codeView = codeView,
                             onCodeView = vm::setCodeView,
                             chats = chats,
@@ -294,6 +309,9 @@ fun HomeScreen(vm: ShieldViewModel) {
                 Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding().navigationBarsPadding().imePadding()) {
                     TopBar(
                         title = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            // Balances the ring, so the name stays centred
+                            if (ring != null) Spacer(Modifier.size(40.dp))
                             ModelPicker(
                                 panel = model,
                                 connected = conn is ConnState.Connected,
@@ -301,11 +319,20 @@ fun HomeScreen(vm: ShieldViewModel) {
                                 pcName = pairing?.pcName,
                                 onOpen = vm::listModels,
                                 onLoad = vm::loadModel,
+                                phone = phone,
+                                phoneActions = PhoneActions(
+                                    download = vm::downloadPhoneModel,
+                                    use = vm::usePhoneModel,
+                                    cancel = vm::cancelPhoneDownload,
+                                    delete = vm::deletePhoneModel,
+                                ),
                                 openRequests = pickModel,
                             )
+                            if (ring != null) ContextRing(ring, onClick = { contextOpen = true })
+                            }
                         },
                         onMenu = if (wide) null else ({ scope.launch { drawer.open() } }),
-                        hosts = { HostPicker(conn, pairing, onRetry = vm::reconnect) },
+                        hosts = { if (pairing != null) HostPicker(conn, pairing, onRetry = vm::reconnect) },
                         newChat = !chat.busy,
                         onNewChat = startNew,
                         springs = springs,
@@ -342,7 +369,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                             } else {
                                 Greeting()
                                 Spacer(Modifier.height(32.dp))
-                                Suggestions(onPick = { draft = it })
+                                Suggestions(onPick = { draft = it }, onPhone = onPhone || pairing == null)
                             }
                         }
                     } else {
@@ -395,7 +422,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                     var lastNote by remember { mutableStateOf(note) }
                     if (note != null) lastNote = note
                     AnimatedVisibility(note != null && chat.approval == null, enter = glassPartIn(), exit = glassPartOut()) {
-                        lastNote?.let { Box(Modifier.reading()) { StatusCard(it, onRetry = vm::reconnect, onChooseModel = { pickModel++ }) } }
+                        lastNote?.let { Box(Modifier.reading()) { StatusCard(it, onRetry = vm::reconnect, onChooseModel = { pickModel++ }, onNewChat = startNew, onDismiss = vm::dismissContextNote) } }
                     }
                     AnimatedVisibility(chat.notice != null, enter = glassPartIn(), exit = glassPartOut()) {
                         Text(
@@ -410,7 +437,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                         text = draft,
                         onText = { draft = it },
                         busy = chat.busy,
-                        enabled = conn is ConnState.Connected,
+                        enabled = if (onPhone) phoneReady else conn is ConnState.Connected,
                         onSend = {
                             if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                                 askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -424,7 +451,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                         // The folder is in the chip above: short enough to fit beside the buttons
                         placeholder = if (chat.isCode) "Ask SHIELD to work here" else "Ask SHIELD",
                         mode =chat.mode ?: settings.values?.permissionMode,
-                        modeEnabled = conn is ConnState.Connected && settings.values != null,
+                        modeEnabled = !onPhone && conn is ConnState.Connected && settings.values != null,
                         onMode = vm::setChatMode,
                     )
                     }
@@ -454,8 +481,16 @@ fun HomeScreen(vm: ShieldViewModel) {
                 vm.closeInvite()
                 settingsOpen = false
             },
+            phone = phone,
+            onDeletePhoneModel = vm::deletePhoneModel,
+            onPairPc = vm::pairWithPc,
         )
     }
+    if (contextOpen && ring != null) {
+        ContextSheet(ring, chat.messages, phone.model?.name, onNewChat = startNew, onClose = { contextOpen = false })
+    }
+    // Closed with its chat, so it doesn't come back with the next one
+    LaunchedEffect(ring == null) { if (ring == null) contextOpen = false }
     if (newSessionOpen) {
         NewSessionSheet(
             projects = projects,

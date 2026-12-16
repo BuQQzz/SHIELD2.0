@@ -1,5 +1,6 @@
 package dev.shield.android.chat
 
+import dev.shield.android.local.ContextUse
 import dev.shield.android.protocol.PermissionMode
 import dev.shield.android.protocol.ApprovalKind
 import dev.shield.android.protocol.Chat
@@ -68,6 +69,8 @@ data class ChatState(
     val projectId: String? = null,
     /** A code session's checklist, from the PC */
     val plan: Plan? = null,
+    /** How full the phone's model is with this chat, after its last reply; phone chats only */
+    val context: ContextUse? = null,
     /** Which chat view this is: new for a new or opened chat, kept by everything else */
     val page: Long = nextPage(),
 ) {

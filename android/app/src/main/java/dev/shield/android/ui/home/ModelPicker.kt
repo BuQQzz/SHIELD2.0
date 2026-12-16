@@ -51,7 +51,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import dev.shield.android.chat.EngineState
 import dev.shield.android.chat.ModelPanel
+import dev.shield.android.chat.PhonePanel
+import dev.shield.android.local.FileState
+import dev.shield.android.local.PhoneModel
 import dev.shield.android.protocol.ModelInfo
 import dev.shield.android.protocol.ModelLoadState
 import dev.shield.android.ui.theme.BlurBehind
@@ -62,11 +66,28 @@ import dev.shield.android.ui.theme.glassTurn
 import dev.shield.android.ui.theme.glassUnfold
 import dev.shield.android.ui.theme.lifted
 
+/** What the phone side of the picker can do */
+class PhoneActions(
+    val download: (PhoneModel) -> Unit,
+    /** null: back to the PC's model */
+    val use: (PhoneModel?) -> Unit,
+    val cancel: (PhoneModel) -> Unit,
+    val delete: (PhoneModel) -> Unit,
+)
+
+/** The choice the card asks about before acting */
+private sealed interface Ask {
+    data class Load(val model: ModelInfo) : Ask
+    data class Download(val model: PhoneModel) : Ask
+    data class Delete(val model: PhoneModel) : Ask
+}
+
 /**
  * The model's name as the top bar's title, with a small chevron. Tapping it
  * opens a card of the PC's models right under it, as Gemini's model picker
- * does. Picking one asks first, because loading a model takes the PC's GPU,
- * which other projects share.
+ * does, and the models that run on the phone itself. Loading a PC model
+ * asks first, because it takes the PC's GPU, which other projects share; so
+ * does downloading a phone model, which is gigabytes.
  */
 @Composable
 fun ModelPicker(
@@ -76,20 +97,26 @@ fun ModelPicker(
     pcName: String?,
     onOpen: () -> Unit,
     onLoad: (ModelInfo) -> Unit,
+    phone: PhonePanel,
+    phoneActions: PhoneActions,
     modifier: Modifier = Modifier,
     /** Bumped from outside (the no-model card) to open the card */
     openRequests: Int = 0,
 ) {
     var open by remember { mutableStateOf(false) }
     LaunchedEffect(openRequests) {
-        if (openRequests > 0 && connected && !open) {
+        if (openRequests > 0 && !open) {
             open = true
             onOpen()
         }
     }
     val scheme = MaterialTheme.colorScheme
-    val loading = panel.state == ModelLoadState.Loading
+    val onPhone = phone.model
+    val loading = if (onPhone != null) {
+        phone.engine == EngineState.Loading || phone.file(onPhone) is FileState.Downloading
+    } else panel.state == ModelLoadState.Loading
     val title = when {
+        onPhone != null -> onPhone.name
         !connected -> "SHIELD"
         loading -> panel.current?.name ?: "Loading a model"
         else -> panel.current?.name ?: "No model loaded"
@@ -99,7 +126,7 @@ fun ModelPicker(
         Row(
             Modifier
                 .clip(RoundedCornerShape(50))
-                .clickable(enabled = connected) {
+                .clickable {
                     open = !open
                     if (open) onOpen()
                 }
@@ -118,16 +145,30 @@ fun ModelPicker(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (connected) {
-                Icon(
-                    Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = "Change model",
-                    Modifier.size(20.dp).graphicsLayer { rotationZ = turn },
-                    tint = scheme.onSurfaceVariant,
-                )
-            }
+            Icon(
+                Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Change model",
+                Modifier.size(20.dp).graphicsLayer { rotationZ = turn },
+                tint = scheme.onSurfaceVariant,
+            )
         }
-        ModelCard(open, panel, busy, pcName, onLoad = { open = false; onLoad(it) }, onDismiss = { open = false })
+        val close = { open = false }
+        ModelCard(
+            open, panel, connected, busy, pcName, phone,
+            onLoad = { close(); phoneActions.use(null); onLoad(it) },
+            phoneActions = PhoneActions(
+                // Chats move to it once it's there, unless the PC has a model ready
+                download = {
+                    close()
+                    phoneActions.download(it)
+                    if (!connected || panel.current == null) phoneActions.use(it)
+                },
+                use = { close(); phoneActions.use(it) },
+                cancel = phoneActions.cancel,
+                delete = phoneActions.delete,
+            ),
+            onDismiss = close,
+        )
     }
 }
 
@@ -135,9 +176,12 @@ fun ModelPicker(
 private fun ModelCard(
     open: Boolean,
     panel: ModelPanel,
+    connected: Boolean,
     busy: Boolean,
     pcName: String?,
+    phone: PhonePanel,
     onLoad: (ModelInfo) -> Unit,
+    phoneActions: PhoneActions,
     onDismiss: () -> Unit,
 ) {
     // The screen behind goes soft while the card is open
@@ -146,7 +190,7 @@ private fun ModelCard(
     shown.targetState = open
     if (!shown.currentState && !shown.targetState) return
     // The choice waiting for a yes; cleared whenever the card opens afresh
-    var asking by remember { mutableStateOf<ModelInfo?>(null) }
+    var asking by remember { mutableStateOf<Ask?>(null) }
     LaunchedEffect(open) { if (open) asking = null }
     val below = with(LocalDensity.current) { IntOffset(0, 48.dp.roundToPx()) }
     Popup(
@@ -165,11 +209,52 @@ private fun ModelCard(
             ) {
                 // The list turns into the question like a page, and back
                 AnimatedContent(asking, transitionSpec = { glassTurn() }, label = "model card") { choice ->
-                    if (choice == null) {
-                        ModelList(panel, busy, pcName, onPick = { asking = it })
-                    } else {
-                        Confirm(choice, panel.current?.takeIf { panel.state == ModelLoadState.Loaded }, pcName,
-                            onCancel = { asking = null }, onConfirm = { onLoad(choice) })
+                    when (choice) {
+                        null -> Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                            if (connected) {
+                                ModelList(
+                                    panel, busy, pcName,
+                                    // Back from the phone to the model the PC has loaded: no reload
+                                    onPhone = phone.active != null,
+                                    onPick = { asking = Ask.Load(it) },
+                                    onBack = { phoneActions.use(null) },
+                                )
+                            } else if (pcName != null) {
+                                Text(
+                                    "Can't reach $pcName, so its models aren't listed.",
+                                    Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            PhoneSection(
+                                phone, busy,
+                                onDownload = { asking = Ask.Download(it) },
+                                onUse = phoneActions.use,
+                                onCancel = phoneActions.cancel,
+                                onDelete = { asking = Ask.Delete(it) },
+                            )
+                            Spacer(Modifier.size(10.dp))
+                        }
+                        is Ask.Load -> Confirm(
+                            choice.model, panel.current?.takeIf { panel.state == ModelLoadState.Loaded }, pcName,
+                            onCancel = { asking = null }, onConfirm = { onLoad(choice.model) },
+                        )
+                        is Ask.Download -> DownloadConfirm(
+                            choice.model,
+                            onCancel = { asking = null },
+                            onConfirm = { phoneActions.download(choice.model) },
+                        )
+                        is Ask.Delete -> DeleteConfirm(
+                            choice.model,
+                            // Deleting the model in use goes back to the PC, unless there's none
+                            deleteText(choice.model, phone, paired = !phone.phoneOnly),
+                            onCancel = { asking = null },
+                            onConfirm = {
+                                phoneActions.delete(choice.model)
+                                asking = null
+                            },
+                        )
                     }
                 }
             }
@@ -178,10 +263,17 @@ private fun ModelCard(
 }
 
 @Composable
-private fun ModelList(panel: ModelPanel, busy: Boolean, pcName: String?, onPick: (ModelInfo) -> Unit) {
+private fun ModelList(
+    panel: ModelPanel,
+    busy: Boolean,
+    pcName: String?,
+    onPhone: Boolean,
+    onPick: (ModelInfo) -> Unit,
+    onBack: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val loading = panel.state == ModelLoadState.Loading
-    Column(Modifier.padding(vertical = 10.dp)) {
+    Column(Modifier.padding(top = 10.dp, bottom = 4.dp)) {
         Text(
             if (pcName != null) "Models on $pcName" else "Models on your PC",
             Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -207,19 +299,20 @@ private fun ModelList(panel: ModelPanel, busy: Boolean, pcName: String?, onPick:
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
             )
-            else -> Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+            else -> Column {
                 for (m in choices) {
-                    val inUse = m.id == panel.current?.id
+                    val loaded = m.id == panel.current?.id
+                    val inUse = loaded && !onPhone
                     val enabled = !inUse && !busy && !loading
                     ModelRow(
                         m,
                         trailing = when {
-                            inUse && loading -> Trailing.Loading
+                            loaded && loading -> Trailing.Loading
                             inUse -> Trailing.InUse
                             else -> Trailing.None
                         },
                         enabled = enabled,
-                        onClick = { onPick(m) },
+                        onClick = { if (loaded) onBack() else onPick(m) },
                     )
                 }
             }
@@ -247,20 +340,7 @@ private fun ModelRow(m: ModelInfo, trailing: Trailing, enabled: Boolean, onClick
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(40.dp).background(
-                if (trailing == Trailing.None) scheme.surfaceContainerHigh else scheme.primaryContainer,
-                CircleShape,
-            ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (m.remote == true) Icons.Rounded.Cloud else Icons.Rounded.Memory,
-                null,
-                Modifier.size(22.dp),
-                tint = if (trailing == Trailing.None) scheme.onSurfaceVariant else scheme.onPrimaryContainer,
-            )
-        }
+        RowBadge(if (m.remote == true) Icons.Rounded.Cloud else Icons.Rounded.Memory, trailing != Trailing.None)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(m.name, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -41,10 +44,15 @@ import dev.shield.android.ui.brand.ShieldMark
 /**
  * First run: scan the QR code from SHIELD on the PC (Settings, Phone). The
  * scanner is Google's: no camera permission for this app. A pasted link
- * works too.
+ * works too. Without a PC, SHIELD runs a model on the phone instead.
  */
 @Composable
-fun PairScreen(onLink: (String) -> Boolean, refused: ConnState.Refused? = null, pcName: String? = null) {
+fun PairScreen(
+    onLink: (String) -> Boolean,
+    refused: ConnState.Refused? = null,
+    pcName: String? = null,
+    onPhoneOnly: () -> Unit = {},
+) {
     // The PC no longer knows this phone: say so plainly instead of in red
     val again = refused?.unpaired == true
     val context = LocalContext.current
@@ -110,6 +118,18 @@ fun PairScreen(onLink: (String) -> Boolean, refused: ConnState.Refused? = null, 
                 (error ?: refused?.message?.takeUnless { again })?.let {
                     Spacer(Modifier.height(12.dp))
                     Text(it, color = scheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                }
+                Spacer(Modifier.height(36.dp))
+                Text(
+                    "No PC? SHIELD can run a smaller model on this phone, offline.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                OutlinedButton(onClick = onPhoneOnly, modifier = Modifier.padding(top = 10.dp).testTag("phone-only")) {
+                    Icon(Icons.Rounded.PhoneAndroid, null)
+                    Spacer(Modifier.size(8.dp))
+                    Text("Use on this phone")
                 }
             }
         }

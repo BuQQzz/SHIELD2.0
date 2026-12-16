@@ -14,6 +14,8 @@ import dev.shield.android.data.ConnState
 import dev.shield.android.data.Connection
 import dev.shield.android.data.Pairing
 import dev.shield.android.data.PairingRepository
+import dev.shield.android.local.PhoneModel
+import dev.shield.android.protocol.Frame
 import dev.shield.android.protocol.ApprovalAnswer
 import dev.shield.android.protocol.ApprovalDecision
 import dev.shield.android.protocol.Chat
@@ -72,6 +74,10 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     private val cache = ChatCache(File(app.filesDir, "chat-cache"))
     private val disk = Dispatchers.IO.limitedParallelism(1)
 
+    /** Chats on the phone's own model, for people without a PC */
+    private val phone = PhoneChats(app, viewModelScope)
+    val phonePanel: StateFlow<PhonePanel> = phone.panel
+
     val conn: StateFlow<ConnState> = connection.state
 
     private val _chat = MutableStateFlow(ChatState())
@@ -81,7 +87,11 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     private val notifier = TurnNotifier(app, viewModelScope, chat)
 
     private val _chats = MutableStateFlow<List<ChatSummary>>(emptyList())
-    val chats: StateFlow<List<ChatSummary>> = _chats.asStateFlow()
+
+    /** The drawer's chats: the phone's own while chats run on the phone, else the PC's */
+    val chats: StateFlow<List<ChatSummary>> = combine(_chats, phone.chats, phone.panel) { pc, mine, p ->
+        if (p.active != null || p.phoneOnly) mine else pc
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Code sessions on the PC, newest first */
     private val _sessions = MutableStateFlow<List<ChatSummary>>(emptyList())
@@ -275,7 +285,8 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
                     refreshChats()
                     // Catch up on a chat that was open when the connection dropped,
                     // including a reply that finished while the phone was away
-                    _chat.update { it.reconnected(s.welcome.activeTurn?.turnId) }
+                    // (A phone chat's reply isn't the PC's to close)
+                    if (!PhoneChats.owns(_chat.value.chatId)) _chat.update { it.reconnected(s.welcome.activeTurn?.turnId) }
                     _chat.value.chatId?.let { if (!_chat.value.busy) refreshChat(it) }
                 }
             }
@@ -285,6 +296,7 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     /** From a scanned QR code or a pasted link; false if it isn't a SHIELD pairing link */
     fun pair(link: String): Boolean {
         val p = Pairing.parse(link) ?: return false
+        phone.setPhoneOnly(false)
         viewModelScope.launch {
             pairings.save(p)
             // Another PC (or a fresh pairing) starts with no saved chats
@@ -318,7 +330,11 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         _codeView.value = code
     }
 
-    fun reconnect() = connection.reconnect()
+    fun reconnect() {
+        connection.reconnect()
+        // A model download may have finished while SHIELD was away
+        phone.refresh()
+    }
 
     /** Buttons on the notifications, sent through this connection */
     private val actions = object : NotificationActions.Handler {
@@ -359,7 +375,16 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     }.also { NotificationActions.handler = it }
 
     /** The app came on screen or left it: decides whether a finished reply gets a notification */
-    fun setForeground(on: Boolean) = notifier.setForeground(on)
+    fun setForeground(on: Boolean) {
+        notifier.setForeground(on)
+        phone.foreground(on)
+    }
+
+    /** "Not now" on a chat's nearly-full card: hidden for that chat at that stage */
+    private val _contextNotesSeen = MutableStateFlow<Set<String>>(emptySet())
+    val contextNotesSeen: StateFlow<Set<String>> = _contextNotesSeen.asStateFlow()
+
+    fun dismissContextNote(key: String) = _contextNotesSeen.update { it + key }
 
     /** From a notification: the chat it was about, unless it's already open */
     fun openFromNotification(chatId: String?) {
@@ -385,6 +410,8 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         if (NotificationActions.handler === actions) NotificationActions.handler = null
         TurnService.stop(getApplication())
+        // The phone's model holds gigabytes of memory
+        phone.close()
         connectivity.unregisterNetworkCallback(onNetwork)
         connectivity.unregisterNetworkCallback(onWifi)
     }
@@ -394,7 +421,15 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         if (t.isEmpty() || _chat.value.busy) return
         val requestId = id()
         val clientId = id()
+        val before = _chat.value
         _chat.update { it.sent(requestId, clientId, t) }
+        // A phone chat, or a new chat while chats run on the phone, never goes to the PC
+        if (PhoneChats.owns(before.chatId) || (before.chatId == null && !before.isCode && phone.onPhone)) {
+            phone.send(_chat.value, requestId, clientId, t, ::applyPhone) { id, context ->
+                _chat.update { if (it.chatId == id) it.copy(context = context) else it }
+            }
+            return
+        }
         // A new chat's pick goes with its first message; an existing chat's
         // mode is already on the PC
         val chat = _chat.value
@@ -415,8 +450,53 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stop() {
-        _chat.value.turnId?.let { connection.send(TurnStop(it)) }
+        val turn = _chat.value.turnId ?: return
+        if (PhoneChats.owns(_chat.value.chatId)) phone.stop(turn) else connection.send(TurnStop(turn))
     }
+
+    /** A frame of a reply written on the phone, from whichever thread wrote it */
+    private fun applyPhone(frame: Frame) {
+        _chat.update { it.apply(frame) }
+        if (frame is TurnEnded) saveOpenChat()
+    }
+
+    /**
+     * Chats run on [m] from now on, on the phone; null hands them back to
+     * the PC. Switching sides starts a new chat there.
+     */
+    fun usePhoneModel(m: PhoneModel?) {
+        if (_chat.value.busy) return
+        val was = phone.onPhone
+        phone.use(m)
+        if (was != phone.onPhone) {
+            _chat.value = ChatState()
+            if (phone.onPhone) setCodeView(false)
+        }
+    }
+
+    fun downloadPhoneModel(m: PhoneModel) = phone.download(m)
+
+    fun cancelPhoneDownload(m: PhoneModel) = phone.cancelDownload(m)
+
+    /**
+     * Frees a downloaded model's space. Chats go back to the PC if it was
+     * in use; with no PC, it stays picked, to download again.
+     */
+    fun deletePhoneModel(m: PhoneModel) {
+        if (_chat.value.busy) {
+            _chat.update { it.copy(notice = "Wait for the reply to finish, then delete ${m.name}.") }
+            return
+        }
+        val p = phone.panel.value
+        if (p.active == m.id && !p.phoneOnly) usePhoneModel(null)
+        phone.delete(m) { why -> _chat.update { it.copy(notice = "Couldn't delete ${m.name}: $why") } }
+    }
+
+    /** No PC: SHIELD on the phone alone, until a PC is paired */
+    fun usePhoneOnly() = phone.setPhoneOnly(true)
+
+    /** From phone-only: back to the pairing screen */
+    fun pairWithPc() = phone.setPhoneOnly(false)
 
     fun answer(allow: Boolean) {
         val a = _chat.value.approval ?: return
@@ -475,6 +555,7 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openChat(chatId: String) {
         if (_chat.value.busy && _chat.value.chatId != chatId) return
+        if (PhoneChats.owns(chatId)) return openPhoneChat(chatId)
         _chat.value = ChatState(chatId = chatId).loadingChat()
         val asked = connection.send(ChatGet(id(), chatId))
         viewModelScope.launch {
@@ -490,6 +571,18 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun openPhoneChat(chatId: String) {
+        _chat.value = ChatState(chatId = chatId).loadingChat()
+        viewModelScope.launch {
+            val saved = phone.open(chatId)
+            _chat.update {
+                if (it.chatId != chatId || !it.loading) it
+                else saved?.let { (frame, context) -> it.apply(frame).copy(context = context) }
+                    ?: it.copy(loading = false, notice = "This chat isn't on the phone any more.")
+            }
+        }
+    }
+
     /**
      * Saves the open chat once its reply is done, and puts it first in the
      * drawer: a new chat shows up there without asking the PC.
@@ -501,8 +594,9 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
         val now = Instant.now().toString()
         val preview = c.messages.lastOrNull { it.role == dev.shield.android.protocol.Role.Assistant && it.text.isNotBlank() }
             ?.text?.take(160)
+        val onPhone = PhoneChats.owns(chatId)
         val list = if (c.isCode) _sessions else _chats
-        val known = list.value.firstOrNull { it.id == chatId }
+        val known = (if (onPhone) phone.chats.value else list.value).firstOrNull { it.id == chatId }
         val untitled = if (c.isCode) "New session" else "New chat"
         val summary = (known ?: ChatSummary(chatId, c.title ?: untitled, now, ChatOrigin.Phone)).copy(
             title = c.title ?: known?.title ?: untitled,
@@ -513,13 +607,16 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
             projectId = c.projectId ?: known?.projectId,
             folder = c.folder ?: known?.folder,
         )
-        list.update { l -> listOf(summary) + l.filterNot { it.id == chatId } }
         val messages = c.saved(now)
+        if (onPhone) return phone.save(summary, messages, c.context)
+        list.update { l -> listOf(summary) + l.filterNot { it.id == chatId } }
         viewModelScope.launch(disk) { cache.saveChat(summary, messages) }
     }
 
     /** Rereads the open chat, keeping what's on screen until the answer comes */
     private fun refreshChat(chatId: String) {
+        // The PC has never seen a phone chat
+        if (PhoneChats.owns(chatId)) return
         connection.send(ChatGet(id(), chatId))
     }
 
@@ -599,6 +696,8 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Asks the PC which models it has; the answer fills [ModelPanel.choices] */
     fun listModels() {
+        // The picker shows the phone's models too
+        phone.refresh()
         val r = id()
         modelsRequest = r
         if (!connection.send(ModelList(r))) _model.update { it.copy(choices = emptyList()) }
