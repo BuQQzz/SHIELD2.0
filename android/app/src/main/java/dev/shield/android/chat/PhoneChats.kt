@@ -1,5 +1,11 @@
 package dev.shield.android.chat
 
+import dev.shield.android.local.Kit
+import dev.shield.android.local.tools.PhoneMemory
+import dev.shield.android.local.tools.PhonePrompt
+import dev.shield.android.local.tools.PhoneTools
+import dev.shield.android.local.tools.Workspace
+import dev.shield.android.protocol.PermissionMode
 import android.app.Application
 import android.content.Context
 import androidx.core.content.edit
@@ -75,6 +81,12 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
     private val prefs = app.getSharedPreferences("phone-chats", Context.MODE_PRIVATE)
     private val cache = ChatCache(File(app.filesDir, "phone-chats"))
     private val disk = Dispatchers.IO.limitedParallelism(1)
+
+    /** Projects: folders of files the model keeps, where the user can reach them over USB */
+    val workspace = Workspace(File(app.getExternalFilesDir(null) ?: app.filesDir, "projects"))
+    val memory = PhoneMemory(File(app.filesDir, "memory/notes.json"), { _chats.value }, { id -> cache.chat(id)?.messages })
+    private val tools = PhoneTools(workspace, memory)
+    private val approvals = PhoneApprovals()
 
     private val _panel = MutableStateFlow(
         PhonePanel(
@@ -252,7 +264,16 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
                     loading?.join()
                 }
                 (_panel.value.engine as? EngineState.Failed)?.let { throw NotStarted(it.reason) }
-                engine.reply(chatId, history, text, stop) { piece ->
+                val mode = chat.mode ?: PermissionMode.Ask
+                val runner = PhoneToolRunner(tools, approvals, turnId, chatId, mode, apply)
+                val kit = withContext(Dispatchers.IO) {
+                    Kit(
+                        PhonePrompt.instructions(workspace.projects(), memory.notesForInstructions(), readOnly = tools.offered(mode).none { it.asks != null }),
+                        tools.offered(mode).map { it.declaration().toString() },
+                        runner::call,
+                    )
+                }
+                engine.reply(chatId, history, text, kit, stop) { piece ->
                     val n = seq.getAndIncrement()
                     apply(TurnToken(turnId, n, piece))
                     if (n % 4 == 0) onContext(chatId, liveContext(chat.context, text, n + 1, engine.window))
@@ -274,7 +295,11 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
 
     fun stop(turnId: String?) {
         running?.takeIf { it.first == turnId }?.second?.set(true)
+        turnId?.let(approvals::denyAll)
     }
+
+    /** The user's answer to a write the phone's model asked for */
+    fun answer(approvalId: String, allow: Boolean) = approvals.answer(approvalId, allow)
 
     /** A saved phone chat, as a chat frame, and how full it was */
     suspend fun open(chatId: String): Pair<Chat, ContextUse?>? = withContext(disk) {

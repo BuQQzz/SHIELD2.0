@@ -16,7 +16,7 @@ data class ContextParts(val instructions: Int, val yours: Int, val replies: Int)
 fun contextParts(context: ContextUse, messages: List<UiMessage>): ContextParts {
     if (context.used <= 0) return ContextParts(0, 0, 0)
     val seen = messages.filter { it.text.isNotBlank() }.drop(context.dropped)
-    val instructions = minOf(PhoneEngine.INSTRUCTION_TOKENS, context.used)
+    val instructions = minOf(context.fixed.takeIf { it > 0 } ?: PhoneEngine.INSTRUCTION_TOKENS, context.used)
     val rest = context.used - instructions
     val yours = seen.filter { it.role == Role.User }.sumOf { PhoneEngine.estimate(it.text) }
     val replies = seen.filter { it.role != Role.User }.sumOf { PhoneEngine.estimate(it.text) }
@@ -33,7 +33,7 @@ fun contextParts(context: ContextUse, messages: List<UiMessage>): ContextParts {
 fun liveContext(before: ContextUse?, question: String, pieces: Int, window: Int = PhoneEngine.MAX_TOKENS): ContextUse {
     val start = before?.used ?: PhoneEngine.INSTRUCTION_TOKENS
     val used = (start + question.length / 4 + 6 + pieces).coerceAtMost(window)
-    return ContextUse(used, window, before?.dropped ?: 0)
+    return ContextUse(used, window, before?.dropped ?: 0, before?.fixed ?: 0)
 }
 
 /** One line on what the fill means, for the context sheet */
