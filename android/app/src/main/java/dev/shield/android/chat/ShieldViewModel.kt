@@ -90,7 +90,7 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The drawer's chats: the phone's own while chats run on the phone, else the PC's */
     val chats: StateFlow<List<ChatSummary>> = combine(_chats, phone.chats, phone.panel) { pc, mine, p ->
-        if (p.active != null) mine else pc
+        if (p.active != null || p.phoneOnly) mine else pc
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Code sessions on the PC, newest first */
@@ -467,10 +467,14 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelPhoneDownload(m: PhoneModel) = phone.cancelDownload(m)
 
-    /** Frees a downloaded model's space; chats go back to the PC if it was in use */
+    /**
+     * Frees a downloaded model's space. Chats go back to the PC if it was
+     * in use; with no PC, it stays picked, to download again.
+     */
     fun deletePhoneModel(m: PhoneModel) {
         if (_chat.value.busy) return
-        if (phone.panel.value.active == m.id) usePhoneModel(null)
+        val p = phone.panel.value
+        if (p.active == m.id && !p.phoneOnly) usePhoneModel(null)
         phone.delete(m)
     }
 
@@ -677,6 +681,8 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Asks the PC which models it has; the answer fills [ModelPanel.choices] */
     fun listModels() {
+        // The picker shows the phone's models too
+        phone.refresh()
         val r = id()
         modelsRequest = r
         if (!connection.send(ModelList(r))) _model.update { it.copy(choices = emptyList()) }

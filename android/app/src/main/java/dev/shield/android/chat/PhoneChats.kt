@@ -104,7 +104,15 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
 
     fun cancelDownload(m: PhoneModel) = files.cancel(m)
 
-    fun delete(m: PhoneModel) = files.delete(m)
+    fun delete(m: PhoneModel) {
+        // Loaded, it holds the memory still; let go of it first
+        if (_panel.value.active == m.id) {
+            loading?.cancel()
+            _panel.update { it.copy(engine = EngineState.Idle) }
+            scope.launch { engine.unload() }
+        }
+        files.delete(m)
+    }
 
     /** Frees the model's memory; [scope] is gone by now, so on a scope of its own */
     fun close() {
@@ -144,7 +152,7 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
                 it.copy(
                     engine = result.fold(
                         { chip -> EngineState.Ready(chip) },
-                        { e -> EngineState.Failed(e.message ?: "The model didn't start on this phone.") },
+                        { e -> EngineState.Failed(startFailure(e)) },
                     ),
                 )
             }
@@ -174,7 +182,7 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
                     load()
                     loading?.join()
                 }
-                (_panel.value.engine as? EngineState.Failed)?.let { error(it.reason) }
+                (_panel.value.engine as? EngineState.Failed)?.let { throw NotStarted(it.reason) }
                 engine.reply(chatId, history, text, stop) { apply(TurnToken(turnId, seq.getAndIncrement(), it)) }
             }
             if (running?.first == turnId) running = null
@@ -204,15 +212,33 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
         scope.launch(disk) { cache.saveChat(summary, messages) }
     }
 
+    /** Why the model didn't start, in plain words; the library's own after a colon */
+    private fun startFailure(e: Throwable): String {
+        val m = e.message.orEmpty()
+        return when {
+            "magic" in m.lowercase() || "failed to read" in m.lowercase() ->
+                "The model's file is damaged. Delete it in Settings, then download it again."
+            "memory" in m.lowercase() || e is OutOfMemoryError ->
+                "This phone doesn't have the free memory for it. Close other apps, or try the smaller model."
+            m.isNotBlank() -> "It stopped with: $m"
+            else -> "The model didn't start on this phone."
+        }
+    }
+
     private fun failure(e: Throwable): String {
         val m = e.message.orEmpty()
         return when {
+            // Already in plain words, from startFailure
+            e is NotStarted -> m
             "token" in m.lowercase() && ("max" in m.lowercase() || "exceed" in m.lowercase()) ->
                 "This chat is longer than the phone's model can hold. Start a new chat."
             m.isNotBlank() -> "The phone's model couldn't answer: $m"
             else -> "The phone's model couldn't answer."
         }
     }
+
+    /** The model didn't start, for the reason given */
+    private class NotStarted(reason: String) : Exception(reason)
 
     companion object {
         /** Phone chats' ids start with this, so they're never sent to the PC */

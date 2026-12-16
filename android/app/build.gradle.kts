@@ -116,8 +116,12 @@ dependencies {
     implementation(libs.graphics.shapes)
     implementation(libs.markdown.m3)
     implementation(libs.markdown.code)
-    // Models on the phone, for people without a PC
-    implementation(libs.litertlm.android)
+    // Models on the phone, for people without a PC. Not its Play model
+    // delivery (models come from Hugging Face): that pulls in WorkManager,
+    // which starts itself at launch and, shrunk, crashed it.
+    implementation(libs.litertlm.android) {
+        exclude(group = "com.google.android.play", module = "ai-delivery")
+    }
     // Installs the baseline profile (src/main/baseline-prof.txt) on sideloaded APKs too
     implementation(libs.profileinstaller)
 

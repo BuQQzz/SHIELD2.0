@@ -12,3 +12,5 @@
 # benchmark info). Renamed or stripped, replies never arrive.
 -keep class com.google.ai.edge.litertlm.** { *; }
 -keep class com.google.ai.edge.litert.** { *; }
+# Its Play model delivery (AiPackModelProvider) is left out of the app: see build.gradle.kts
+-dontwarn com.google.android.play.**

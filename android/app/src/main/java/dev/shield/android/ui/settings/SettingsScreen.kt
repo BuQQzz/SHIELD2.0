@@ -130,7 +130,7 @@ fun SettingsScreen(
                     // SHIELD on the phone alone: nothing of a PC's to set
                     Section("Your PC")
                     PairPcCard(onPairPc)
-                    PhoneModelsSection(phone, onDeletePhoneModel)
+                    PhoneModelsSection(phone, paired = false, onDeletePhoneModel)
                     return@Column
                 }
                 Section("This PC")
@@ -226,7 +226,7 @@ fun SettingsScreen(
                     color = scheme.onSurfaceVariant,
                 )
 
-                PhoneModelsSection(phone, onDeletePhoneModel)
+                PhoneModelsSection(phone, paired = true, onDeletePhoneModel)
 
                 Spacer(Modifier.height(16.dp))
                 Card {

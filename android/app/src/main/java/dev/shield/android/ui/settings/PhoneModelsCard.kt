@@ -34,7 +34,7 @@ import dev.shield.android.ui.theme.IconBadge
  * Nothing shows until one is downloaded.
  */
 @Composable
-fun PhoneModelsSection(phone: PhonePanel, onDelete: (PhoneModel) -> Unit) {
+fun PhoneModelsSection(phone: PhonePanel, paired: Boolean, onDelete: (PhoneModel) -> Unit) {
     val here = PhoneModels.all.filter { phone.file(it) == FileState.Ready }
     if (here.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
@@ -68,8 +68,11 @@ fun PhoneModelsSection(phone: PhonePanel, onDelete: (PhoneModel) -> Unit) {
             title = { Text("Delete ${m.name}?") },
             text = {
                 Text(
-                    "This frees ${gb(m.sizeBytes)}. Chats made with it stay. To use it again, download it again." +
-                        if (m.id == phone.active) " Chats go back to your PC until you pick another model." else "",
+                    "This frees ${gb(m.sizeBytes)}. Chats made with it stay. " + when {
+                        m.id != phone.active -> "To use it again, download it again."
+                        paired -> "Chats go back to your PC until you pick another model."
+                        else -> "To keep chatting, download it again or another."
+                    },
                 )
             },
             confirmButton = {
