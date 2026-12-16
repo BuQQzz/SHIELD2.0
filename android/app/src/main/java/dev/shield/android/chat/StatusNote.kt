@@ -82,6 +82,7 @@ fun phoneNote(phone: PhonePanel, busy: Boolean): StatusNote? {
             StatusNote.Action.ChooseModel,
         )
     } else null
+    if (!phone.fits(m)) return StatusNote("${m.name} needs more memory", PhoneChats.tooBig(m, phone.memoryGb), StatusNote.Action.ChooseModel)
     return when (val f = phone.file(m)) {
         FileState.Ready -> (phone.engine as? EngineState.Failed)?.let {
             StatusNote("${m.name} didn't start on this phone", it.reason, StatusNote.Action.ChooseModel)

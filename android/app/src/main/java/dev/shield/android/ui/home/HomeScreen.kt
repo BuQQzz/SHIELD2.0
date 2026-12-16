@@ -169,7 +169,7 @@ fun HomeScreen(vm: ShieldViewModel) {
     val phone by vm.phonePanel.collectAsState()
     // Chats run on the phone's own model; its file is there to answer
     val onPhone = phone.active != null
-    val phoneReady = phone.model?.let { phone.file(it) == FileState.Ready } == true
+    val phoneReady = phone.model?.let { phone.file(it) == FileState.Ready && phone.fits(it) } == true
     var newSessionOpen by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     // A retry under way keeps the can't-reach card and its reason up
@@ -324,6 +324,7 @@ fun HomeScreen(vm: ShieldViewModel) {
                                     download = vm::downloadPhoneModel,
                                     use = vm::usePhoneModel,
                                     cancel = vm::cancelPhoneDownload,
+                                    delete = vm::deletePhoneModel,
                                 ),
                                 openRequests = pickModel,
                             )

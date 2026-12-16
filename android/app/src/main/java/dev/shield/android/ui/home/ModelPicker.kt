@@ -72,12 +72,14 @@ class PhoneActions(
     /** null: back to the PC's model */
     val use: (PhoneModel?) -> Unit,
     val cancel: (PhoneModel) -> Unit,
+    val delete: (PhoneModel) -> Unit = {},
 )
 
 /** The choice the card asks about before acting */
 private sealed interface Ask {
     data class Load(val model: ModelInfo) : Ask
     data class Download(val model: PhoneModel) : Ask
+    data class Delete(val model: PhoneModel) : Ask
 }
 
 /**
@@ -229,6 +231,7 @@ private fun ModelCard(
                                 onDownload = { asking = Ask.Download(it) },
                                 onUse = phoneActions.use,
                                 onCancel = phoneActions.cancel,
+                                onDelete = { asking = Ask.Delete(it) },
                             )
                             Spacer(Modifier.size(10.dp))
                         }
@@ -240,6 +243,16 @@ private fun ModelCard(
                             choice.model,
                             onCancel = { asking = null },
                             onConfirm = { phoneActions.download(choice.model) },
+                        )
+                        is Ask.Delete -> DeleteConfirm(
+                            choice.model,
+                            // Deleting the model in use goes back to the PC, unless there's none
+                            deleteText(choice.model, phone, paired = !phone.phoneOnly),
+                            onCancel = { asking = null },
+                            onConfirm = {
+                                phoneActions.delete(choice.model)
+                                asking = null
+                            },
                         )
                     }
                 }

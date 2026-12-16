@@ -12,6 +12,7 @@ import dev.shield.android.local.PhoneEngine
 import dev.shield.android.local.PhoneModel
 import dev.shield.android.local.PhoneModels
 import dev.shield.android.local.Said
+import dev.shield.android.local.deviceMemoryGb
 import dev.shield.android.protocol.Chat
 import dev.shield.android.protocol.ChatOrigin
 import dev.shield.android.protocol.ChatSummary
@@ -53,9 +54,12 @@ data class PhonePanel(
     val engine: EngineState = EngineState.Idle,
     /** No PC: the user chose to use SHIELD on the phone alone */
     val phoneOnly: Boolean = false,
+    /** The device's memory in GB, as sold; unknown counts as plenty */
+    val memoryGb: Int = Int.MAX_VALUE,
 ) {
     val model: PhoneModel? get() = PhoneModels.byId(active)
     fun file(m: PhoneModel): FileState = files[m.id] ?: FileState.Missing
+    fun fits(m: PhoneModel) = m.fits(memoryGb)
 }
 
 /**
@@ -66,13 +70,19 @@ data class PhonePanel(
  */
 class PhoneChats(app: Application, private val scope: CoroutineScope) {
     private val files = ModelFiles(app, scope)
-    private val engine = PhoneEngine(app.cacheDir.path)
+    private val memoryGb = deviceMemoryGb(app)
+    private val engine = PhoneEngine(app.cacheDir.path, PhoneEngine.windowFor(memoryGb))
     private val prefs = app.getSharedPreferences("phone-chats", Context.MODE_PRIVATE)
     private val cache = ChatCache(File(app.filesDir, "phone-chats"))
     private val disk = Dispatchers.IO.limitedParallelism(1)
 
     private val _panel = MutableStateFlow(
-        PhonePanel(active = prefs.getString(ACTIVE, null), phoneOnly = prefs.getBoolean(PHONE_ONLY, false)),
+        PhonePanel(
+            active = prefs.getString(ACTIVE, null),
+            phoneOnly = prefs.getBoolean(PHONE_ONLY, false),
+            memoryGb = memoryGb,
+            engine = afterDying(),
+        ),
     )
     val panel: StateFlow<PhonePanel> = _panel.asStateFlow()
 
@@ -125,8 +135,24 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
         CoroutineScope(Dispatchers.IO).launch { engine.unload() }
     }
 
+    /**
+     * SHIELD died last time while a model was starting: most likely the
+     * device ran out of memory. Starting it again by itself would freeze
+     * SHIELD every time it opens, so it waits to be picked again.
+     */
+    private fun afterDying(): EngineState {
+        val m = PhoneModels.byId(prefs.getString(STARTING, null)) ?: return EngineState.Idle
+        prefs.edit { remove(STARTING) }
+        return EngineState.Failed(
+            "SHIELD stopped while ${m.name} was starting, most likely because memory ran short. " +
+                "Pick it again to retry, or choose a smaller model.",
+        )
+    }
+
     /** Chats run on [m] from now on; null hands them back to the PC */
     fun use(m: PhoneModel?) {
+        // The picker doesn't offer it; this is the backstop
+        if (m != null && !m.fits(memoryGb)) return
         if (m?.id == _panel.value.active) {
             // Picked again after it failed to start: another try
             if (_panel.value.engine is EngineState.Failed) load()
@@ -148,9 +174,16 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
     private fun load() {
         val m = _panel.value.model ?: return
         if (loading?.isActive == true) return
+        if (!m.fits(memoryGb)) {
+            _panel.update { it.copy(engine = EngineState.Failed(tooBig(m, memoryGb))) }
+            return
+        }
         _panel.update { it.copy(engine = EngineState.Loading) }
         loading = scope.launch {
+            // Written before it starts, so a death while starting is known next time
+            withContext(disk) { prefs.edit(commit = true) { putString(STARTING, m.id) } }
             val result = runCatching { engine.load(files.file(m)) }
+            prefs.edit { remove(STARTING) }
             // Picked another model meanwhile: that one loads instead
             if (_panel.value.active != m.id) return@launch
             _panel.update {
@@ -222,7 +255,7 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
                 engine.reply(chatId, history, text, stop) { piece ->
                     val n = seq.getAndIncrement()
                     apply(TurnToken(turnId, n, piece))
-                    if (n % 4 == 0) onContext(chatId, liveContext(chat.context, text, n + 1))
+                    if (n % 4 == 0) onContext(chatId, liveContext(chat.context, text, n + 1, engine.window))
                 }
             }
             if (running?.first == turnId) running = null
@@ -288,6 +321,16 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
         private const val ACTIVE = "active-model"
         private const val PHONE_ONLY = "phone-only"
         private const val IDLE_MS = 5 * 60_000L
+
+        /** The model being started, cleared once it has (or has failed) */
+        private const val STARTING = "starting-model"
+
+        /** Why [m] won't run here, and what will */
+        fun tooBig(m: PhoneModel, memoryGb: Int): String {
+            val fits = PhoneModels.all.lastOrNull { it.fits(memoryGb) }
+            return "${m.name} needs ${m.minMemoryGb} GB of memory, and this device has $memoryGb GB. " +
+                (fits?.let { "Choose ${it.name} instead." } ?: "No model here fits it.")
+        }
 
         fun owns(chatId: String?) = chatId?.startsWith(PREFIX) == true
 

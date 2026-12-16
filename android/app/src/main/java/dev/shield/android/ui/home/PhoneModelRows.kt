@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,9 +16,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -52,6 +55,7 @@ fun PhoneSection(
     onDownload: (PhoneModel) -> Unit,
     onUse: (PhoneModel) -> Unit,
     onCancel: (PhoneModel) -> Unit,
+    onDelete: (PhoneModel) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     Text(
@@ -68,6 +72,22 @@ fun PhoneSection(
     )
     for (m in PhoneModels.all) {
         val active = m.id == phone.active
+        if (!phone.fits(m) && phone.file(m) !is FileState.Downloading) {
+            // Too big for this device: says so, and can't be picked or downloaded.
+            // Downloaded before it said so, it can still be deleted.
+            PhoneRow(
+                m,
+                detail = "Needs ${m.minMemoryGb} GB of memory; this device has ${phone.memoryGb} GB",
+                on = false,
+                enabled = false,
+                onClick = {},
+            ) {
+                if (phone.file(m) == FileState.Ready) {
+                    IconButton(onClick = { onDelete(m) }) { Icon(Icons.Rounded.Delete, "Delete ${m.name}") }
+                }
+            }
+            continue
+        }
         when (val f = phone.file(m)) {
             FileState.Ready -> PhoneRow(
                 m,
@@ -79,6 +99,10 @@ fun PhoneSection(
                 when {
                     active && phone.engine == EngineState.Loading -> Loading(26.dp)
                     active -> Icon(Icons.Rounded.Check, "In use", tint = scheme.primary)
+                }
+                // Not the one a reply is being written on
+                IconButton(onClick = { onDelete(m) }, enabled = !(active && busy)) {
+                    Icon(Icons.Rounded.Delete, "Delete ${m.name}", tint = scheme.onSurfaceVariant)
                 }
             }
             is FileState.Downloading -> Column {
@@ -143,7 +167,7 @@ private fun PhoneRow(
                 maxLines = 2,
             )
         }
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { trailing() }
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) { trailing() }
     }
 }
 
@@ -177,6 +201,39 @@ fun DownloadConfirm(m: PhoneModel, onCancel: () -> Unit, onConfirm: () -> Unit) 
             TextButton(onClick = onCancel) { Text("Cancel") }
             Spacer(Modifier.width(8.dp))
             Button(onClick = onConfirm) { Text("Download") }
+        }
+    }
+}
+
+/** What deleting [m] means; the picker and Settings both ask with it */
+fun deleteText(m: PhoneModel, phone: PhonePanel, paired: Boolean): String =
+    "This frees ${gb(m.sizeBytes)}. Chats made with it stay. " + when {
+        !phone.fits(m) -> "It needs more memory than this device has, so it can't run here anyway."
+        m.id != phone.active -> "To use it again, download it again."
+        paired -> "Chats go back to your PC until you pick another model."
+        else -> "To keep chatting, download it again or another."
+    }
+
+/** Asks before deleting a downloaded model */
+@Composable
+fun DeleteConfirm(m: PhoneModel, text: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)) {
+        Text("Delete ${m.name}?", style = MaterialTheme.typography.titleLarge, color = scheme.onSurface)
+        Spacer(Modifier.size(10.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.size(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onCancel) { Text("Cancel") }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError),
+            ) { Text("Delete") }
         }
     }
 }

@@ -30,10 +30,10 @@ fun contextParts(context: ContextUse, messages: List<UiMessage>): ContextParts {
  * piece so far (about a token each). The runtime's count replaces it at
  * the end.
  */
-fun liveContext(before: ContextUse?, question: String, pieces: Int): ContextUse {
+fun liveContext(before: ContextUse?, question: String, pieces: Int, window: Int = PhoneEngine.MAX_TOKENS): ContextUse {
     val start = before?.used ?: PhoneEngine.INSTRUCTION_TOKENS
-    val used = (start + question.length / 4 + 6 + pieces).coerceAtMost(PhoneEngine.MAX_TOKENS)
-    return ContextUse(used, PhoneEngine.MAX_TOKENS, before?.dropped ?: 0)
+    val used = (start + question.length / 4 + 6 + pieces).coerceAtMost(window)
+    return ContextUse(used, window, before?.dropped ?: 0)
 }
 
 /** One line on what the fill means, for the context sheet */

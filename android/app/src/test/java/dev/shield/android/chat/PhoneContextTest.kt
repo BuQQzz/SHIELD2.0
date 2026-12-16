@@ -110,4 +110,15 @@ class PhoneContextTest {
         assertTrue(contextAdvice(ContextUse(limit * 9 / 10, limit)).startsWith("Nearly full"))
         assertTrue(contextAdvice(ContextUse(limit / 2, limit, dropped = 1)).contains("first message of"))
     }
+
+    @Test
+    fun aSmallerDeviceGetsASmallerWindow() {
+        assertEquals(PhoneEngine.MAX_TOKENS, PhoneEngine.windowFor(16))
+        assertEquals(PhoneEngine.MAX_TOKENS, PhoneEngine.windowFor(12))
+        assertEquals(PhoneEngine.SMALL_WINDOW, PhoneEngine.windowFor(8))
+        val history = (1..10).flatMap { round(500) } // ~10K: fits 16K, not 8K
+        assertEquals(0, PhoneEngine.keepFrom(history, "next", PhoneEngine.MAX_TOKENS))
+        assertTrue(PhoneEngine.keepFrom(history, "next", PhoneEngine.SMALL_WINDOW) > 0)
+        assertEquals(PhoneEngine.SMALL_WINDOW, liveContext(null, "q", 1, PhoneEngine.SMALL_WINDOW).limit)
+    }
 }

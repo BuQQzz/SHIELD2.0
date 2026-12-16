@@ -46,7 +46,11 @@ data class Reply(val stats: Stats?, val context: ContextUse?, val stopped: Boole
  * each message. Another chat, or a stopped reply (the library can't reuse a
  * cancelled conversation), starts a new one from the saved messages.
  */
-class PhoneEngine(private val cacheDir: String) {
+class PhoneEngine(
+    private val cacheDir: String,
+    /** The most a chat can hold at once: see [windowFor] */
+    val window: Int = MAX_TOKENS,
+) {
     private val worker = Dispatchers.IO.limitedParallelism(1)
     private var engine: Engine? = null
     private var path: String? = null
@@ -74,7 +78,7 @@ class PhoneEngine(private val cacheDir: String) {
     }
 
     private fun start(file: File, backend: Backend): Engine {
-        val e = Engine(EngineConfig(modelPath = file.path, backend = backend, maxNumTokens = MAX_TOKENS, cacheDir = cacheDir))
+        val e = Engine(EngineConfig(modelPath = file.path, backend = backend, maxNumTokens = window, cacheDir = cacheDir))
         // A backend that fails halfway gives its memory back before the next one tries
         runCatching { e.initialize() }.onFailure {
             runCatching { e.close() }
@@ -157,7 +161,7 @@ class PhoneEngine(private val cacheDir: String) {
                         Stats(it.lastDecodeTokenCount, it.lastDecodeTokensPerSecond)
                     }
                     val used = runCatching { conv.getTokenCount() }.getOrNull()
-                    Reply(stats, used?.let { ContextUse(it, MAX_TOKENS, dropped) }, stopped = false)
+                    Reply(stats, used?.let { ContextUse(it, window, dropped) }, stopped = false)
                 }
             }
         }
@@ -167,11 +171,11 @@ class PhoneEngine(private val cacheDir: String) {
         val e = engine ?: error("No model is loaded on this phone.")
         conversation?.takeIf { holds == chatId to history.size }?.let { c ->
             // Room for the question and a long answer, else start it again shorter
-            val used = runCatching { c.getTokenCount() }.getOrDefault(MAX_TOKENS)
-            if (used + estimate(text) + RESERVE <= MAX_TOKENS) return c
+            val used = runCatching { c.getTokenCount() }.getOrDefault(window)
+            if (used + estimate(text) + RESERVE <= window) return c
         }
         dropConversation()
-        val from = keepFrom(history, text)
+        val from = keepFrom(history, text, window)
         val c = e.createConversation(
             ConversationConfig(
                 systemInstruction = Contents.of(INSTRUCTIONS),
@@ -190,6 +194,15 @@ class PhoneEngine(private val cacheDir: String) {
         /** The most a chat can hold at once, questions and answers together */
         const val MAX_TOKENS = 16_384
 
+        /** The window under 12 GB of memory, where every MB counts */
+        const val SMALL_WINDOW = 8_192
+
+        /**
+         * A 16K window holds a few hundred MB more than 8K; Edge Gallery
+         * uses 4K. So 16K only where there's memory to spare.
+         */
+        fun windowFor(memoryGb: Int) = if (memoryGb >= 12) MAX_TOKENS else SMALL_WINDOW
+
         /** Kept free for the answer */
         private const val RESERVE = 2_048
 
@@ -207,10 +220,10 @@ class PhoneEngine(private val cacheDir: String) {
          * fit, else the newest that fill half the window (so it isn't
          * trimmed again at once), starting at a question.
          */
-        fun keepFrom(history: List<Said>, text: String): Int {
+        fun keepFrom(history: List<Said>, text: String, window: Int = MAX_TOKENS): Int {
             val fixed = INSTRUCTION_TOKENS + estimate(text) + RESERVE
-            if (fixed + history.sumOf { estimate(it.text) } <= MAX_TOKENS) return 0
-            var room = MAX_TOKENS / 2 - fixed
+            if (fixed + history.sumOf { estimate(it.text) } <= window) return 0
+            var room = window / 2 - fixed
             var from = history.size
             while (from > 0 && room - estimate(history[from - 1].text) >= 0) {
                 room -= estimate(history[from - 1].text)

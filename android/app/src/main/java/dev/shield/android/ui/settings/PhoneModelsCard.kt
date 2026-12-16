@@ -26,6 +26,7 @@ import dev.shield.android.chat.PhonePanel
 import dev.shield.android.local.FileState
 import dev.shield.android.local.PhoneModel
 import dev.shield.android.local.PhoneModels
+import dev.shield.android.ui.home.deleteText
 import dev.shield.android.ui.home.gb
 import dev.shield.android.ui.theme.IconBadge
 
@@ -67,13 +68,7 @@ fun PhoneModelsSection(phone: PhonePanel, paired: Boolean, onDelete: (PhoneModel
             onDismissRequest = { asking = null },
             title = { Text("Delete ${m.name}?") },
             text = {
-                Text(
-                    "This frees ${gb(m.sizeBytes)}. Chats made with it stay. " + when {
-                        m.id != phone.active -> "To use it again, download it again."
-                        paired -> "Chats go back to your PC until you pick another model."
-                        else -> "To keep chatting, download it again or another."
-                    },
-                )
+                Text(deleteText(m, phone, paired))
             },
             confirmButton = {
                 TextButton(onClick = { asking = null; onDelete(m) }) { Text("Delete", color = scheme.error) }
