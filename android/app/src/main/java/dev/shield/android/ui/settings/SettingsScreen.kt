@@ -92,7 +92,7 @@ fun SettingsScreen(
     onCloseInvite: () -> Unit,
     onBack: () -> Unit,
     phone: PhonePanel = PhonePanel(),
-    onDeletePhoneModel: (PhoneModel) -> Unit = {},
+    onDeletePhoneModel: (PhoneModel) -> Unit,
     onPairPc: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)

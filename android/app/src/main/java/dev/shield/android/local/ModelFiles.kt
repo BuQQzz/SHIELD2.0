@@ -3,8 +3,10 @@ package dev.shield.android.local
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.core.content.edit
 import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -87,9 +89,19 @@ class ModelFiles(private val app: Context, private val scope: CoroutineScope) {
         set(m, FileState.Missing)
     }
 
-    fun delete(m: PhoneModel) {
-        file(m).delete()
-        set(m, FileState.Missing)
+    /** Deletes [m]'s file; [onFailed] hears why when Android won't */
+    fun delete(m: PhoneModel, onFailed: (String) -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            val f = file(m)
+            // Unlike File.delete, this says why it couldn't
+            val error = runCatching { Files.deleteIfExists(f.toPath()) }.exceptionOrNull()
+            // What's true now, not what was meant: a file that stayed shows as there
+            set(m, look(m))
+            if (error != null) {
+                Log.w(TAG, "Couldn't delete ${f.path}", error)
+                onFailed(error.toString())
+            }
+        }
     }
 
     private fun set(m: PhoneModel, s: FileState) = _state.update { it + (m.id to s) }
@@ -155,6 +167,7 @@ class ModelFiles(private val app: Context, private val scope: CoroutineScope) {
     }
 
     private companion object {
+        private const val TAG = "ShieldModels"
         const val DIR = "models"
         const val PART = ".part"
         /** Room to leave on the phone besides the model */

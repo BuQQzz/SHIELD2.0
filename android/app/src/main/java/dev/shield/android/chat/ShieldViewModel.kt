@@ -483,10 +483,13 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
      * in use; with no PC, it stays picked, to download again.
      */
     fun deletePhoneModel(m: PhoneModel) {
-        if (_chat.value.busy) return
+        if (_chat.value.busy) {
+            _chat.update { it.copy(notice = "Wait for the reply to finish, then delete ${m.name}.") }
+            return
+        }
         val p = phone.panel.value
         if (p.active == m.id && !p.phoneOnly) usePhoneModel(null)
-        phone.delete(m)
+        phone.delete(m) { why -> _chat.update { it.copy(notice = "Couldn't delete ${m.name}: $why") } }
     }
 
     /** No PC: SHIELD on the phone alone, until a PC is paired */

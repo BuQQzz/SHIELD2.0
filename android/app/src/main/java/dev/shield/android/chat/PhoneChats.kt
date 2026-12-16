@@ -119,14 +119,14 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
 
     fun cancelDownload(m: PhoneModel) = files.cancel(m)
 
-    fun delete(m: PhoneModel) {
+    fun delete(m: PhoneModel, onFailed: (String) -> Unit) {
         // Loaded, it holds the memory still; let go of it first
         if (_panel.value.active == m.id) {
             loading?.cancel()
             _panel.update { it.copy(engine = EngineState.Idle) }
             scope.launch { engine.unload() }
         }
-        files.delete(m)
+        files.delete(m, onFailed)
     }
 
     /** Frees the model's memory; [scope] is gone by now, so on a scope of its own */

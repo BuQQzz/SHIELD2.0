@@ -72,7 +72,7 @@ class PhoneActions(
     /** null: back to the PC's model */
     val use: (PhoneModel?) -> Unit,
     val cancel: (PhoneModel) -> Unit,
-    val delete: (PhoneModel) -> Unit = {},
+    val delete: (PhoneModel) -> Unit,
 )
 
 /** The choice the card asks about before acting */
@@ -165,6 +165,7 @@ fun ModelPicker(
                 },
                 use = { close(); phoneActions.use(it) },
                 cancel = phoneActions.cancel,
+                delete = phoneActions.delete,
             ),
             onDismiss = close,
         )
