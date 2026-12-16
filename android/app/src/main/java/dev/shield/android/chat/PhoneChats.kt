@@ -1,0 +1,234 @@
+package dev.shield.android.chat
+
+import android.app.Application
+import android.content.Context
+import androidx.core.content.edit
+import dev.shield.android.data.ChatCache
+import dev.shield.android.local.Chip
+import dev.shield.android.local.FileState
+import dev.shield.android.local.ModelFiles
+import dev.shield.android.local.PhoneEngine
+import dev.shield.android.local.PhoneModel
+import dev.shield.android.local.PhoneModels
+import dev.shield.android.local.Said
+import dev.shield.android.protocol.Chat
+import dev.shield.android.protocol.ChatOrigin
+import dev.shield.android.protocol.ChatSummary
+import dev.shield.android.protocol.Frame
+import dev.shield.android.protocol.Message
+import dev.shield.android.protocol.Role
+import dev.shield.android.protocol.TurnEnded
+import dev.shield.android.protocol.TurnOutcome
+import dev.shield.android.protocol.TurnStarted
+import dev.shield.android.protocol.TurnToken
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** The phone's own model, as it stands */
+sealed interface EngineState {
+    data object Idle : EngineState
+    data object Loading : EngineState
+    data class Ready(val chip: Chip) : EngineState
+    data class Failed(val reason: String) : EngineState
+}
+
+data class PhonePanel(
+    /** Each phone model's file, by id */
+    val files: Map<String, FileState> = emptyMap(),
+    /** The phone model chats run on; null: they run on the PC */
+    val active: String? = null,
+    val engine: EngineState = EngineState.Idle,
+    /** No PC: the user chose to use SHIELD on the phone alone */
+    val phoneOnly: Boolean = false,
+) {
+    val model: PhoneModel? get() = PhoneModels.byId(active)
+    fun file(m: PhoneModel): FileState = files[m.id] ?: FileState.Missing
+}
+
+/**
+ * Chats that run on the phone's own model, for people without a PC (or
+ * with it out of reach). Each turn is written as the same frames the PC
+ * sends, so [ChatState] and the chat screen work as they do for the PC.
+ * Phone chats are kept on the phone, apart from the PC's.
+ */
+class PhoneChats(app: Application, private val scope: CoroutineScope) {
+    private val files = ModelFiles(app, scope)
+    private val engine = PhoneEngine(app.cacheDir.path)
+    private val prefs = app.getSharedPreferences("phone-chats", Context.MODE_PRIVATE)
+    private val cache = ChatCache(File(app.filesDir, "phone-chats"))
+    private val disk = Dispatchers.IO.limitedParallelism(1)
+
+    private val _panel = MutableStateFlow(
+        PhonePanel(active = prefs.getString(ACTIVE, null), phoneOnly = prefs.getBoolean(PHONE_ONLY, false)),
+    )
+    val panel: StateFlow<PhonePanel> = _panel.asStateFlow()
+
+    private val _chats = MutableStateFlow<List<ChatSummary>>(emptyList())
+    val chats: StateFlow<List<ChatSummary>> = _chats.asStateFlow()
+
+    /** The reply being written, to stop it */
+    private var running: Pair<String, AtomicBoolean>? = null
+    private var loading: Job? = null
+
+    init {
+        scope.launch {
+            files.state.collect { s ->
+                _panel.update { it.copy(files = s) }
+                // The picked model's download just finished: get it ready
+                if (_panel.value.model?.let { m -> s[m.id] } == FileState.Ready && _panel.value.engine == EngineState.Idle) load()
+            }
+        }
+        scope.launch(disk) {
+            cache.open(OWNER)
+            _chats.value = cache.chats()
+        }
+        files.refresh()
+    }
+
+    val onPhone: Boolean get() = _panel.value.active != null
+
+    fun refresh() = files.refresh()
+
+    fun download(m: PhoneModel) = files.download(m)
+
+    fun cancelDownload(m: PhoneModel) = files.cancel(m)
+
+    fun delete(m: PhoneModel) = files.delete(m)
+
+    /** Frees the model's memory; [scope] is gone by now, so on a scope of its own */
+    fun close() {
+        running?.second?.set(true)
+        CoroutineScope(Dispatchers.IO).launch { engine.unload() }
+    }
+
+    /** Chats run on [m] from now on; null hands them back to the PC */
+    fun use(m: PhoneModel?) {
+        if (m?.id == _panel.value.active) {
+            // Picked again after it failed to start: another try
+            if (_panel.value.engine is EngineState.Failed) load()
+            return
+        }
+        prefs.edit { if (m == null) remove(ACTIVE) else putString(ACTIVE, m.id) }
+        _panel.update { it.copy(active = m?.id, engine = EngineState.Idle) }
+        loading?.cancel()
+        // Loading another model closes this one first; back to the PC frees the memory
+        if (m == null) scope.launch { engine.unload() }
+        else if (_panel.value.file(m) == FileState.Ready) load()
+    }
+
+    fun setPhoneOnly(on: Boolean) {
+        prefs.edit { putBoolean(PHONE_ONLY, on) }
+        _panel.update { it.copy(phoneOnly = on) }
+    }
+
+    private fun load() {
+        val m = _panel.value.model ?: return
+        if (loading?.isActive == true) return
+        _panel.update { it.copy(engine = EngineState.Loading) }
+        loading = scope.launch {
+            val result = runCatching { engine.load(files.file(m)) }
+            // Picked another model meanwhile: that one loads instead
+            if (_panel.value.active != m.id) return@launch
+            _panel.update {
+                it.copy(
+                    engine = result.fold(
+                        { chip -> EngineState.Ready(chip) },
+                        { e -> EngineState.Failed(e.message ?: "The model didn't start on this phone.") },
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * Writes the reply to the message [chat] just sent ([ChatState.sent]):
+     * each frame goes to [apply], from whichever thread has it.
+     */
+    fun send(chat: ChatState, requestId: String, clientId: String, text: String, apply: (Frame) -> Unit) {
+        val chatId = chat.chatId ?: (PREFIX + UUID.randomUUID())
+        val turnId = UUID.randomUUID().toString()
+        // Everything before the question and its empty reply
+        val history = chat.messages.dropLast(2)
+            .filter { it.text.isNotBlank() }
+            .map { Said(it.role == Role.User, it.text) }
+        val stop = AtomicBoolean(false)
+        running = turnId to stop
+        scope.launch {
+            apply(TurnStarted(requestId, chatId, turnId, clientId, UUID.randomUUID().toString()))
+            val seq = AtomicInteger()
+            val result = runCatching {
+                val m = _panel.value.model ?: error("Choose a model for this phone first.")
+                if (_panel.value.file(m) != FileState.Ready) error("${m.name} isn't downloaded yet.")
+                if (_panel.value.engine !is EngineState.Ready) {
+                    load()
+                    loading?.join()
+                }
+                (_panel.value.engine as? EngineState.Failed)?.let { error(it.reason) }
+                engine.reply(chatId, history, text, stop) { apply(TurnToken(turnId, seq.getAndIncrement(), it)) }
+            }
+            if (running?.first == turnId) running = null
+            val title = if (chat.chatId == null) titleOf(text) else null
+            apply(
+                result.fold(
+                    { stats ->
+                        TurnEnded(turnId, if (stats == null && stop.get()) TurnOutcome.Stopped else TurnOutcome.Done, stats = stats, title = title)
+                    },
+                    { e -> TurnEnded(turnId, TurnOutcome.Failed, error = failure(e), title = title) },
+                ),
+            )
+        }
+    }
+
+    fun stop(turnId: String?) {
+        running?.takeIf { it.first == turnId }?.second?.set(true)
+    }
+
+    /** A saved phone chat, as a chat frame */
+    suspend fun open(chatId: String): Chat? = withContext(disk) {
+        cache.chat(chatId)?.let { Chat("", it.chat, it.messages) }
+    }
+
+    fun save(summary: ChatSummary, messages: List<Message>) {
+        _chats.update { l -> listOf(summary) + l.filterNot { it.id == summary.id } }
+        scope.launch(disk) { cache.saveChat(summary, messages) }
+    }
+
+    private fun failure(e: Throwable): String {
+        val m = e.message.orEmpty()
+        return when {
+            "token" in m.lowercase() && ("max" in m.lowercase() || "exceed" in m.lowercase()) ->
+                "This chat is longer than the phone's model can hold. Start a new chat."
+            m.isNotBlank() -> "The phone's model couldn't answer: $m"
+            else -> "The phone's model couldn't answer."
+        }
+    }
+
+    companion object {
+        /** Phone chats' ids start with this, so they're never sent to the PC */
+        const val PREFIX = "phone-"
+        private const val OWNER = "this-phone"
+        private const val ACTIVE = "active-model"
+        private const val PHONE_ONLY = "phone-only"
+
+        fun owns(chatId: String?) = chatId?.startsWith(PREFIX) == true
+
+        /** A new chat's title: the start of its first message */
+        fun titleOf(text: String): String {
+            val line = text.lineSequence().first().trim()
+            if (line.length <= 40) return line
+            val cut = line.take(40)
+            return cut.substringBeforeLast(' ', cut).trimEnd(',', '.', ';', ':') + "…"
+        }
+    }
+}

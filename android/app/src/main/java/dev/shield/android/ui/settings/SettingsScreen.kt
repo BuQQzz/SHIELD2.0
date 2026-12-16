@@ -57,7 +57,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import dev.shield.android.chat.PhonePanel
 import dev.shield.android.chat.SettingsPanel
+import dev.shield.android.local.PhoneModel
 import dev.shield.android.data.ConnState
 import dev.shield.android.data.Pairing
 import dev.shield.android.ui.home.statusColor
@@ -89,6 +91,9 @@ fun SettingsScreen(
     onInvite: () -> Unit,
     onCloseInvite: () -> Unit,
     onBack: () -> Unit,
+    phone: PhonePanel = PhonePanel(),
+    onDeletePhoneModel: (PhoneModel) -> Unit = {},
+    onPairPc: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
     val scheme = MaterialTheme.colorScheme
@@ -121,6 +126,13 @@ fun SettingsScreen(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (pairing == null) {
+                    // SHIELD on the phone alone: nothing of a PC's to set
+                    Section("Your PC")
+                    PairPcCard(onPairPc)
+                    PhoneModelsSection(phone, onDeletePhoneModel)
+                    return@Column
+                }
                 Section("This PC")
                 PcCard(conn, pairing)
                 Card(Modifier.alpha(if (conn is ConnState.Connected) 1f else 0.5f)) {
@@ -214,6 +226,8 @@ fun SettingsScreen(
                     color = scheme.onSurfaceVariant,
                 )
 
+                PhoneModelsSection(phone, onDeletePhoneModel)
+
                 Spacer(Modifier.height(16.dp))
                 Card {
                     Row(
@@ -249,7 +263,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun Section(title: String) {
+internal fun Section(title: String) {
     Text(
         title,
         Modifier.padding(start = 12.dp, top = 14.dp, bottom = 2.dp),
@@ -260,7 +274,7 @@ private fun Section(title: String) {
 }
 
 @Composable
-private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     Box(
         modifier.fillMaxWidth().lifted(shape, 6.dp).clip(shape).background(LocalShieldColors.current.card),

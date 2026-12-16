@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.MaterialTheme
@@ -34,22 +37,32 @@ import kotlinx.coroutines.delay
 
 private class Suggestion(val text: String, val icon: ImageVector)
 
-private val suggestions = listOf(
+/** For chats on the PC, which has the files, the repo and the web */
+private val pcSuggestions = listOf(
     Suggestion("What's taking the most space on my D drive?", Icons.Rounded.Storage),
     Suggestion("Summarize what changed in my SHIELD repo today", Icons.Rounded.History),
     Suggestion("Search the web for the latest llama.cpp release", Icons.Rounded.TravelExplore),
+)
+
+/** For chats on the phone's own model: no files, no web, just the model */
+private val phoneSuggestions = listOf(
+    Suggestion("Explain how a heat pump works, simply", Icons.Rounded.Lightbulb),
+    Suggestion("Write a short, friendly note to say I'm running late", Icons.Rounded.Edit),
+    Suggestion("What can I cook with eggs, rice and spinach?", Icons.Rounded.Restaurant),
 )
 
 /** From this width the suggestions sit side by side as tiles */
 private val TileRowWidth = 520.dp
 
 /**
- * Three things to ask, under the greeting. A phone stacks them as lifted
+ * Three things to ask, under the greeting; [onPhone], ones the phone's own
+ * model can answer. A phone stacks them as lifted
  * pills; wider, they become a row of tiles with a tonal icon badge, so
  * they don't stretch into long thin bars.
  */
 @Composable
-fun Suggestions(onPick: (String) -> Unit) {
+fun Suggestions(onPick: (String) -> Unit, onPhone: Boolean = false) {
+    val suggestions = if (onPhone) phoneSuggestions else pcSuggestions
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth >= TileRowWidth) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {

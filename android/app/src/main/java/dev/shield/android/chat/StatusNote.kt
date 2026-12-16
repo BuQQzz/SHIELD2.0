@@ -1,6 +1,7 @@
 package dev.shield.android.chat
 
 import dev.shield.android.data.ConnState
+import dev.shield.android.local.FileState
 import dev.shield.android.protocol.ModelLoadState
 
 /**
@@ -64,3 +65,39 @@ private fun offline(pc: String, conn: ConnState.Offline, trying: Boolean): Statu
     val retry = if (trying) "Trying again now…" else "Trying again in ${conn.retryInSeconds} s."
     return StatusNote("Can't reach $pc", sentences(body, retry), StatusNote.Action.Retry, actionEnabled = !trying)
 }
+
+/**
+ * The note while chats run on the phone, or before a phone-only user has
+ * picked a model: what's missing before a chat can start.
+ */
+fun phoneNote(phone: PhonePanel, busy: Boolean): StatusNote? {
+    if (busy) return null
+    val m = phone.model ?: return if (phone.phoneOnly) {
+        StatusNote(
+            "Choose a model for this phone",
+            "It downloads once. Then chats run here, with no PC and no internet.",
+            StatusNote.Action.ChooseModel,
+        )
+    } else null
+    return when (val f = phone.file(m)) {
+        FileState.Ready -> (phone.engine as? EngineState.Failed)?.let {
+            StatusNote("${m.name} didn't start on this phone", it.reason, StatusNote.Action.ChooseModel)
+        }
+        is FileState.Downloading -> StatusNote(
+            "Downloading ${m.name}",
+            if (f.waiting) "Waiting for a network. It carries on by itself."
+            else "${percent(f.done, f.total)}% of ${gigabytes(f.total)}. You can leave SHIELD; it carries on.",
+            null,
+        )
+        is FileState.Failed -> StatusNote("${m.name} didn't download", f.reason, StatusNote.Action.ChooseModel)
+        FileState.Missing -> StatusNote(
+            "Download ${m.name} to chat",
+            "${gigabytes(m.sizeBytes)}, once. Then it runs on this phone.",
+            StatusNote.Action.ChooseModel,
+        )
+    }
+}
+
+fun gigabytes(bytes: Long): String = "%.1f GB".format(bytes / 1e9)
+
+fun percent(done: Long, total: Long): Int = if (total <= 0) 0 else (done * 100 / total).toInt().coerceIn(0, 100)

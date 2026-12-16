@@ -53,6 +53,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // Phones on Android 16 are 64-bit ARM. The phone-model runtime's
+            // native code is ~20 MB for each kind, so only that one.
+            ndk { abiFilters += "arm64-v8a" }
+        }
+        debug {
+            // And the emulator's, for testing
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
         // Release code for the :benchmark module: shrunk and optimised like
         // release, but debug-signed and profileable. Its own app id, so it
@@ -64,6 +71,7 @@ android {
             matchingFallbacks += "release"
             isProfileable = true
             proguardFiles("benchmark-rules.pro")
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
     }
 
@@ -108,6 +116,8 @@ dependencies {
     implementation(libs.graphics.shapes)
     implementation(libs.markdown.m3)
     implementation(libs.markdown.code)
+    // Models on the phone, for people without a PC
+    implementation(libs.litertlm.android)
     // Installs the baseline profile (src/main/baseline-prof.txt) on sideloaded APKs too
     implementation(libs.profileinstaller)
 
