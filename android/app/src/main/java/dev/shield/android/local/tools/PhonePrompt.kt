@@ -21,7 +21,8 @@ object PhonePrompt {
                 "For ordinary questions, just answer without tools. " +
                 "When the user asks you to remember something, or tells you a lasting fact or preference about themselves, save it with remember. " +
                 "When they mention an earlier conversation, look it up with search_memory. " +
-                "After using tools, say in a sentence what you did. " +
+                "Before adding something to a file, check it isn't there already; if it is, say so instead of adding it twice. " +
+                "Don't say you've done something until its tool has done it; afterwards, say in a sentence what you did. " +
                 "If a tool failed or the user said no, say plainly that it wasn't done: never claim it was.",
         )
         if (readOnly) append(" This chat is read-only: you can look at files but not change them.")

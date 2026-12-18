@@ -6,7 +6,6 @@ import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
-import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ExperimentalApi
 import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.Message
@@ -22,31 +21,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-
-/** Which part of the phone runs the model */
-enum class Chip { Gpu, Cpu }
-
-/** One message of a chat, as the model is given it */
-data class Said(val user: Boolean, val text: String)
-
-/**
- * How full a chat is: [used] of the [limit] tokens the model holds at
- * once. [dropped]: its first messages, out of the model's view to make room.
- */
-@Serializable
-data class ContextUse(
-    val used: Int,
-    val limit: Int,
-    val dropped: Int = 0,
-    /** The instructions and tools, which every message carries; 0 in chats from before tools */
-    val fixed: Int = 0,
-) {
-    val percent: Int get() = if (used <= 0) 0 else (used * 100 / limit).coerceIn(1, 100)
-}
-
-/** A reply's end: its stats and the chat's fill, both null when it was stopped */
-data class Reply(val stats: Stats?, val context: ContextUse?, val stopped: Boolean)
 
 /**
  * Runs one phone model at a time with Google's LiteRT-LM. Every call into
@@ -65,7 +39,7 @@ class PhoneEngine(
     private val worker = Dispatchers.IO.limitedParallelism(1)
     private var engine: Engine? = null
     private var path: String? = null
-    private var chip: Chip? = null
+    private var started: Started? = null
     private var conversation: Conversation? = null
 
     /** The chat [conversation] holds, and how many of its messages */
@@ -78,29 +52,29 @@ class PhoneEngine(
     /** How many of that chat's first messages it left out to fit */
     private var dropped = 0
 
-    /** Loads [file], on the GPU when the phone has one that works, else the CPU */
+    /**
+     * Loads [file], on the GPU when the phone has one that works, else the
+     * CPU. With [draft], see [startEngine].
+     */
     @OptIn(ExperimentalApi::class)
-    suspend fun load(file: File): Chip = withContext(worker) {
-        chip?.takeIf { path == file.path }?.let { return@withContext it }
+    suspend fun load(file: File, draft: Boolean = false): Started = withContext(worker) {
+        started?.takeIf { path == file.path }?.let { return@withContext it }
         close()
         // Exact token counts and speed for each reply
         ExperimentalFlags.enableBenchmark = true
-        val gpu = runCatching { start(file, Backend.GPU()) }.getOrNull()
-        val e = gpu ?: start(file, Backend.CPU())
+        val drafts = draft && hasDrafter(file)
+        val tried = (if (drafts) attempt(file, Chip.Gpu, drafts = true) else null)
+            ?: attempt(file, Chip.Gpu, drafts = false)
+        val (e, s) = tried ?: (startEngine(file, Backend.CPU(), window, cacheDir, drafts = false) to Started(Chip.Cpu, false))
         engine = e
         path = file.path
-        (if (gpu != null) Chip.Gpu else Chip.Cpu).also { chip = it }
+        s.also { started = it }
     }
 
-    private fun start(file: File, backend: Backend): Engine {
-        val e = Engine(EngineConfig(modelPath = file.path, backend = backend, maxNumTokens = window, cacheDir = cacheDir))
-        // A backend that fails halfway gives its memory back before the next one tries
-        runCatching { e.initialize() }.onFailure {
-            runCatching { e.close() }
-            throw it
-        }
-        return e
-    }
+    private fun attempt(file: File, chip: Chip, drafts: Boolean): Pair<Engine, Started>? = runCatching {
+        val backend = if (chip == Chip.Gpu) Backend.GPU() else Backend.CPU()
+        startEngine(file, backend, window, cacheDir, drafts) to Started(chip, drafts)
+    }.getOrNull()
 
     suspend fun unload() = withContext(worker) { close() }
 
@@ -109,7 +83,7 @@ class PhoneEngine(
         runCatching { engine?.close() }
         engine = null
         path = null
-        chip = null
+        started = null
     }
 
     private fun dropConversation() {

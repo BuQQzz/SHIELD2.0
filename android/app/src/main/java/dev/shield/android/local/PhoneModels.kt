@@ -27,6 +27,17 @@ data class PhoneModel(
     val minMemoryGb: Int,
 ) {
     fun fits(memoryGb: Int) = memoryGb >= minMemoryGb
+
+    /**
+     * Whether it has room to draft ahead, which holds a little more memory.
+     * Not where it only just fits: the 8 GB tablet runs E2B with about
+     * 700 MB to spare.
+     */
+    fun canDraft(memoryGb: Int) = memoryGb >= minMemoryGb + DRAFT_SPARE_GB
+
+    companion object {
+        const val DRAFT_SPARE_GB = 3
+    }
 }
 
 /**

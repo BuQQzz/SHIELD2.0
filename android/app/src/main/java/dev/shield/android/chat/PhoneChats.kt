@@ -48,7 +48,7 @@ import kotlinx.coroutines.withContext
 sealed interface EngineState {
     data object Idle : EngineState
     data object Loading : EngineState
-    data class Ready(val chip: Chip) : EngineState
+    data class Ready(val chip: Chip, val drafts: Boolean = false) : EngineState
     data class Failed(val reason: String) : EngineState
 }
 
@@ -154,7 +154,8 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
      */
     private fun afterDying(): EngineState {
         val m = PhoneModels.byId(prefs.getString(STARTING, null)) ?: return EngineState.Idle
-        prefs.edit { remove(STARTING) }
+        // If drafting ahead was what failed, the next start leaves it out
+        prefs.edit { remove(STARTING).putBoolean(NO_DRAFT + m.id, true) }
         return EngineState.Failed(
             "SHIELD stopped while ${m.name} was starting, most likely because memory ran short. " +
                 "Pick it again to retry, or choose a smaller model.",
@@ -194,14 +195,15 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
         loading = scope.launch {
             // Written before it starts, so a death while starting is known next time
             withContext(disk) { prefs.edit(commit = true) { putString(STARTING, m.id) } }
-            val result = runCatching { engine.load(files.file(m)) }
+            val draft = m.canDraft(memoryGb) && !prefs.getBoolean(NO_DRAFT + m.id, false)
+            val result = runCatching { engine.load(files.file(m), draft) }
             prefs.edit { remove(STARTING) }
             // Picked another model meanwhile: that one loads instead
             if (_panel.value.active != m.id) return@launch
             _panel.update {
                 it.copy(
                     engine = result.fold(
-                        { chip -> EngineState.Ready(chip) },
+                        { s -> EngineState.Ready(s.chip, s.drafts) },
                         { e -> EngineState.Failed(startFailure(e)) },
                     ),
                 )
@@ -358,6 +360,9 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
 
         /** The model being started, cleared once it has (or has failed) */
         private const val STARTING = "starting-model"
+
+        /** Then a model id: it stopped SHIELD while starting, so it starts without drafting ahead */
+        private const val NO_DRAFT = "no-draft-"
 
         /** Why [m] won't run here, and what will */
         fun tooBig(m: PhoneModel, memoryGb: Int): String {
