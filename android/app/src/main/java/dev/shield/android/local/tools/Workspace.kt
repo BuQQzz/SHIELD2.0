@@ -36,27 +36,45 @@ class Workspace(val root: File) {
 
     fun read(path: String): String {
         val f = resolve(path)
-        if (!f.exists()) throw ToolError("There's no file \"$path\". ${hint()}")
+        if (!f.exists()) throw ToolError("There's no file \"$path\". ${near(f)}")
         if (f.isDirectory) throw ToolError("\"$path\" is a folder. List it with list_files.")
         val text = f.readText()
         return if (text.length <= MAX_READ) text.ifEmpty { "(The file is empty.)" }
         else text.take(MAX_READ) + "\n… (cut: the file has ${text.length} characters)"
     }
 
-    /** Writes [content] to [path], making its folders; says whether it was new */
-    fun write(path: String, content: String): String {
+    /**
+     * Refuses a write before the user is asked about it: to a folder, or a
+     * new file named like one beside it (notes.txt next to notes.md), which
+     * is a small model's guess at a file it meant to add to.
+     */
+    fun checkWrite(path: String) {
         val f = resolve(path)
         if (f == root.canonicalFile || f.isDirectory) throw ToolError("\"$path\" is a folder. Give a file name, like \"$path/notes.md\".")
+        if (f.exists()) return
+        val twin = f.parentFile?.listFiles()?.firstOrNull { it.isFile && it.nameWithoutExtension.equals(f.nameWithoutExtension, ignoreCase = true) }
+        if (twin != null) {
+            val existing = relative(twin)
+            throw ToolError("$existing exists already. To add to it or change it, read it and use edit_file on \"$existing\". To make a separate file, give it a different name.")
+        }
+    }
+
+    fun exists(path: String): Boolean = runCatching { resolve(path).isFile }.getOrDefault(false)
+
+    /** Writes [content] to [path], making its folders; says whether it was new */
+    fun write(path: String, content: String): String {
+        checkWrite(path)
+        val f = resolve(path)
         val existed = f.exists()
         f.parentFile?.mkdirs()
         f.writeText(content)
         return "${if (existed) "Replaced" else "Created"} $path (${size(f.length())})."
     }
 
-    /** Replaces the one place [old] appears in [path] with [new] */
-    fun edit(path: String, old: String, new: String): String {
+    /** Refuses an edit that can't work, before the user is asked about it; returns the file's text */
+    fun checkEdit(path: String, old: String): String {
         val f = resolve(path)
-        if (!f.isFile) throw ToolError("There's no file \"$path\". ${hint()}")
+        if (!f.isFile) throw ToolError("There's no file \"$path\". ${near(f)}")
         if (old.isEmpty()) throw ToolError("old_text is empty. Copy the exact text to change from read_file.")
         val text = f.readText()
         val count = occurrences(text, old)
@@ -64,7 +82,13 @@ class Workspace(val root: File) {
             count == 0 -> throw ToolError("old_text isn't in $path. Read the file again and copy the text exactly.")
             count > 1 -> throw ToolError("old_text appears $count times in $path. Include more of the text around it so it appears once.")
         }
-        f.writeText(text.replaceFirst(old, new))
+        return text
+    }
+
+    /** Replaces the one place [old] appears in [path] with [new] */
+    fun edit(path: String, old: String, new: String): String {
+        val text = checkEdit(path, old)
+        resolve(path).writeText(text.replaceFirst(old, new))
         return "Changed $path."
     }
 
@@ -78,6 +102,17 @@ class Workspace(val root: File) {
 
     /** The projects there are, for the model's instructions */
     fun projects(): List<String> = root.listFiles().orEmpty().filter { it.isDirectory }.map { it.name }.sorted()
+
+    /** For a file that isn't there: what its folder has, so the model can pick the right name */
+    private fun near(f: File): String {
+        val dir = generateSequence(f.parentFile) { it.parentFile }.firstOrNull { it.isDirectory } ?: return hint()
+        if (dir.canonicalFile == root.canonicalFile) return hint()
+        val files = dir.listFiles().orEmpty().sortedBy { it.name.lowercase() }
+        if (files.isEmpty()) return "${relative(dir)} is empty."
+        return "${relative(dir)} has: " + files.take(MAX_LIST).joinToString(", ") { relative(it) + if (it.isDirectory) "/" else "" } + "."
+    }
+
+    private fun relative(f: File): String = f.canonicalFile.relativeTo(root.canonicalFile).invariantSeparatorsPath
 
     private fun hint(): String {
         val p = projects()

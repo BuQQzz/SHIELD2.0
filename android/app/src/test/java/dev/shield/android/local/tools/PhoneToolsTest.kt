@@ -53,7 +53,8 @@ class PhoneToolsTest {
         assertTrue(fails { call(PhoneTools.EDIT, "path" to "trip-plan/notes.md", "old_text" to "Rome", "new_text" to "Florence") }.contains("2 times"))
         call(PhoneTools.EDIT, "path" to "trip-plan/notes.md", "old_text" to "Day 2: Rome", "new_text" to "Day 2: Florence")
         assertEquals("Day 1: Rome\nDay 2: Florence", call(PhoneTools.READ, "path" to "trip-plan/notes.md"))
-        assertTrue(fails { call(PhoneTools.READ, "path" to "trip-plan/nope.md") }.contains("Projects: trip-plan"))
+        assertTrue(fails { call(PhoneTools.READ, "path" to "trip-plan/nope.md") }.contains("trip-plan has: trip-plan/notes.md"))
+        assertTrue(fails { call(PhoneTools.READ, "path" to "nope/a.md") }.contains("Projects: trip-plan"))
     }
 
     @Test

@@ -54,6 +54,17 @@ class PhoneTools(private val files: Workspace, private val memory: PhoneMemory) 
     fun asks(call: ToolRequest, mode: PermissionMode?): ApprovalKind? =
         if (mode == PermissionMode.Auto) null else find(call.name)?.asks
 
+    /** Throws a ToolError for a call that would fail, so the user isn't asked about it first */
+    fun check(call: ToolRequest) {
+        when (call.name) {
+            WRITE -> files.checkWrite(need(call, "path"))
+            EDIT -> files.checkEdit(need(call, "path"), call.text("old_text"))
+        }
+    }
+
+    /** Whether [call] would replace a file that's there */
+    fun replaces(call: ToolRequest): Boolean = call.name == WRITE && files.exists(call.text("path"))
+
     /** Runs [call]; a ToolError's message is the model's to read */
     fun run(call: ToolRequest, chatId: String?): String = when (call.name) {
         LIST -> files.list(call.text("path"))

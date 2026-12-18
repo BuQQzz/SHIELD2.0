@@ -58,8 +58,13 @@ class Kit(
     val tools: List<String> = emptyList(),
     val call: suspend (ToolRequest) -> String = { "" },
 ) {
-    /** Changes when anything the model is told changes, so a held conversation is started again */
-    val key: String get() = instructions + tools.joinToString()
+    /**
+     * Changes when the tools change, so a held conversation is started
+     * again. Not the instructions: they're read when a conversation starts,
+     * and a held one already saw what changed them (a new project, a note)
+     * in its tool results. Starting again for those threw that away.
+     */
+    val key: String get() = tools.joinToString()
 
     /** About how many tokens it adds to every message */
     val tokens: Int get() = PhoneEngine.estimate(instructions) + tools.sumOf { PhoneEngine.estimate(it) }

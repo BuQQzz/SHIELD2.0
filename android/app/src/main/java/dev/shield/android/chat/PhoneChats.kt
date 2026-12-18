@@ -248,9 +248,7 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
         val chatId = chat.chatId ?: (PREFIX + UUID.randomUUID())
         val turnId = UUID.randomUUID().toString()
         // Everything before the question and its empty reply
-        val history = chat.messages.dropLast(2)
-            .filter { it.text.isNotBlank() }
-            .map { Said(it.role == Role.User, it.text) }
+        val history = said(chat.messages.dropLast(2))
         val stop = AtomicBoolean(false)
         running = turnId to stop
         scope.launch {

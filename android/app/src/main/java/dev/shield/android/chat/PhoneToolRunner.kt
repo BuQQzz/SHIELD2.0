@@ -26,10 +26,12 @@ import kotlinx.coroutines.withContext
 class PhoneApprovals {
     private val waiting = ConcurrentHashMap<String, Pair<String, CompletableDeferred<Boolean>>>()
 
-    suspend fun ask(turnId: String, approvalId: String): Boolean {
+    /** Shows the question with [show] once its answer is awaited, so even an instant answer counts */
+    suspend fun ask(turnId: String, approvalId: String, show: () -> Unit): Boolean {
         val answer = CompletableDeferred<Boolean>()
         waiting[approvalId] = turnId to answer
         return try {
+            show()
             answer.await()
         } finally {
             waiting.remove(approvalId)
@@ -55,6 +57,9 @@ class PhoneToolRunner(
     private val mode: PermissionMode?,
     private val apply: (Frame) -> Unit,
 ) {
+    /** What the user said no to in this turn: a tool and its file, never asked about again */
+    private val refused = mutableSetOf<String>()
+
     suspend fun call(request: ToolRequest): String {
         val id = UUID.randomUUID().toString()
         val label = PhoneTools.label(request)
@@ -72,11 +77,20 @@ class PhoneToolRunner(
         )
         step(ToolState.Running)
         val kind = tools.asks(request, mode)
-        if (kind != null && !allowed(request, id, kind)) {
-            step(ToolState.Denied, "You said no")
-            return "The user said no to this. Don't try it again; ask what they'd like instead."
-        }
+        val target = request.name + ":" + request.text("path").trim('/')
         return try {
+            if (kind != null) {
+                if (target in refused) {
+                    step(ToolState.Denied, "You said no already")
+                    return refusal(request, again = true)
+                }
+                withContext(Dispatchers.IO) { tools.check(request) }
+                if (!allowed(request, id, kind)) {
+                    refused += target
+                    step(ToolState.Denied, "You said no")
+                    return refusal(request, again = false)
+                }
+            }
             val result = withContext(Dispatchers.IO) { tools.run(request, chatId) }
             step(ToolState.Done, result.lineSequence().first().take(120), result)
             result
@@ -92,21 +106,34 @@ class PhoneToolRunner(
     private suspend fun allowed(request: ToolRequest, toolCallId: String, kind: ApprovalKind): Boolean {
         val approvalId = UUID.randomUUID().toString()
         val path = request.text("path")
-        apply(
-            TurnApproval(
-                turnId, approvalId, toolCallId, kind,
-                title = if (kind == ApprovalKind.Edit) "Change $path?" else "Write $path?",
-                detail = "In SHIELD's projects folder on this phone",
-                preview = preview(request, kind),
-            ),
+        val replaces = withContext(Dispatchers.IO) { tools.replaces(request) }
+        val question = TurnApproval(
+            turnId, approvalId, toolCallId, kind,
+            title = when {
+                kind == ApprovalKind.Edit -> "Change $path?"
+                replaces -> "Replace $path?"
+                else -> "Write $path?"
+            },
+            detail = "In SHIELD's projects folder on this phone",
+            preview = preview(request, kind),
         )
-        val yes = approvals.ask(turnId, approvalId)
+        val yes = approvals.ask(turnId, approvalId) { apply(question) }
         apply(TurnApprovalClosed(approvalId, if (yes) ClosedDecision.AllowOnce else ClosedDecision.Deny, ClosedBy.Phone))
         return yes
     }
 
     companion object {
         private const val MAX_OUTPUT = 2_000
+
+        /**
+         * What the model reads after a no. Small models took a no as a
+         * hiccup: they asked again, then told the user it was done.
+         */
+        fun refusal(request: ToolRequest, again: Boolean): String {
+            val what = request.text("path").ifBlank { "it" }
+            return (if (again) "The user already said no to this in this reply. " else "The user said no. ") +
+                "Nothing was written to $what. Don't try again. Tell the user it wasn't done, and ask what they'd like instead."
+        }
         private const val MAX_PREVIEW = 1_500
 
         fun preview(request: ToolRequest, kind: ApprovalKind): String = when (kind) {
