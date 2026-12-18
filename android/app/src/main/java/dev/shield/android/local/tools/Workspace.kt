@@ -100,6 +100,12 @@ class Workspace(val root: File) {
         return "Created the folder $path."
     }
 
+    /** [project]'s files, as paths inside it; null when there's no such project */
+    fun filesIn(project: String): List<String>? {
+        val dir = runCatching { resolve(project) }.getOrNull()?.takeIf { it.isDirectory } ?: return null
+        return dir.walkTopDown().filter { it.isFile }.map { it.relativeTo(dir).invariantSeparatorsPath }.sorted().take(MAX_FILES).toList()
+    }
+
     /** The projects there are, for the model's instructions */
     fun projects(): List<String> = root.listFiles().orEmpty().filter { it.isDirectory }.map { it.name }.sorted()
 
@@ -123,6 +129,7 @@ class Workspace(val root: File) {
         /** About 2,000 tokens: the most a small window takes at once */
         const val MAX_READ = 6_000
         private const val MAX_LIST = 60
+        private const val MAX_FILES = 15
 
         fun occurrences(text: String, part: String): Int {
             var n = 0

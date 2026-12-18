@@ -60,6 +60,17 @@ class PhoneToolRunner(
     /** What the user said no to in this turn: a tool and its file, never asked about again */
     private val refused = mutableSetOf<String>()
 
+    /** Files changed in this turn, by tools that worked */
+    private var changed = 0
+
+    /**
+     * After a reply: what the model is told when [text] says a file was
+     * changed and no tool changed one; null when the words and the tools
+     * agree. Only where it could have written.
+     */
+    fun check(text: String): String? =
+        if (changed == 0 && tools.offered(mode).any { it.asks != null } && claimsChange(text)) NO_CHANGE else null
+
     suspend fun call(request: ToolRequest): String {
         val id = UUID.randomUUID().toString()
         val label = PhoneTools.label(request)
@@ -92,6 +103,7 @@ class PhoneToolRunner(
                 }
             }
             val result = withContext(Dispatchers.IO) { tools.run(request, chatId) }
+            if (request.name in CHANGING) changed++
             step(ToolState.Done, result.lineSequence().first().take(120), result)
             result
         } catch (e: ToolError) {
@@ -124,6 +136,27 @@ class PhoneToolRunner(
 
     companion object {
         private const val MAX_OUTPUT = 2_000
+
+        private val CHANGING = setOf(PhoneTools.WRITE, PhoneTools.EDIT, PhoneTools.CREATE_FOLDER, PhoneTools.CREATE_PROJECT)
+
+        /** "I added sunscreen to the packing list", "The file has been saved" */
+        private val CLAIM = Regex(
+            "\\bI(?:['\u2019]ve| have)?(?: just| now)?\\s+(?:added|created|updated|saved|written|wrote|changed|edited|made|put|removed|deleted|appended|inserted|included)\\b" +
+                "|\\b(?:has|have) been (?:added|created|updated|saved|written|changed|edited|removed|deleted)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val FILE_WORDS = Regex("\\b(?:file|list|project|folder|note|notes|document)s?\\b|\\.[a-z]{1,4}\\b", RegexOption.IGNORE_CASE)
+
+        fun claimsChange(text: String): Boolean = CLAIM.containsMatchIn(text) && FILE_WORDS.containsMatchIn(text)
+
+        /** Sent to the model when its words say a file changed and none did */
+        const val NO_CHANGE =
+            "SHIELD's check: your reply says a file was changed, but no file was changed in it: no tool ran. " +
+                "If the user asked for a change to a file, make it now with the tools (read the file first). " +
+                "Otherwise answer again without saying a file was changed."
+
+        /** Under a reply that still says so after [NO_CHANGE], for the user */
+        const val NO_CHANGE_NOTE = "*SHIELD's record: no file was changed in this reply.*"
 
         /**
          * What the model reads after a no. Small models took a no as a

@@ -248,7 +248,8 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
         val chatId = chat.chatId ?: (PREFIX + UUID.randomUUID())
         val turnId = UUID.randomUUID().toString()
         // Everything before the question and its empty reply
-        val history = said(chat.messages.dropLast(2))
+        val before = chat.messages.dropLast(2)
+        val history = said(before)
         val stop = AtomicBoolean(false)
         running = turnId to stop
         scope.launch {
@@ -269,13 +270,23 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
                         PhonePrompt.instructions(workspace.projects(), memory.notesForInstructions(), readOnly = tools.offered(mode).none { it.asks != null }),
                         tools.offered(mode).map { it.declaration().toString() },
                         runner::call,
+                        record = ledger(before, workspace::filesIn),
+                        // The last reply changed files: the record has news for a held conversation too
+                        recordEveryTime = changedFiles(before.lastOrNull { it.role != Role.User }),
+                        check = runner::check,
+                        unbacked = PhoneToolRunner.NO_CHANGE_NOTE,
                     )
                 }
-                engine.reply(chatId, history, text, kit, stop) { piece ->
-                    val n = seq.getAndIncrement()
-                    apply(TurnToken(turnId, n, piece))
-                    if (n % 4 == 0) onContext(chatId, liveContext(chat.context, text, n + 1, engine.window))
-                }
+                engine.reply(
+                    chatId, history, text, kit, stop,
+                    onText = { piece ->
+                        val n = seq.getAndIncrement()
+                        apply(TurnToken(turnId, n, piece))
+                        if (n % 4 == 0) onContext(chatId, liveContext(chat.context, text, n + 1, engine.window))
+                    },
+                    // Words about a change that never happened are taken back before the retry
+                    onReset = { apply(TurnToken(turnId, seq.getAndIncrement(), "", reset = true)) },
+                )
             }
             if (running?.first == turnId) running = null
             val title = if (chat.chatId == null) titleOf(text) else null

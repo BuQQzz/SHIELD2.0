@@ -4,7 +4,8 @@ import dev.shield.android.chat.PhoneApprovals
 import dev.shield.android.chat.PhoneToolRunner
 import dev.shield.android.chat.UiMessage
 import dev.shield.android.chat.said
-import dev.shield.android.chat.toolNotes
+import dev.shield.android.chat.changedFiles
+import dev.shield.android.chat.ledger
 import dev.shield.android.protocol.Frame
 import dev.shield.android.protocol.PermissionMode
 import dev.shield.android.protocol.Role
@@ -72,25 +73,50 @@ class PhoneToolGuardsTest {
     }
 
     @Test
-    fun `a rebuilt conversation keeps the reply's tool steps`() {
+    fun `the record comes from the tools, with what's really there`() {
         val steps = listOf(
-            ToolSummary("1", PhoneTools.WRITE, "Writing rome-trip/packing_list.md", ToolState.Done, "Created rome-trip/packing_list.md (486 B)."),
-            ToolSummary("2", PhoneTools.WRITE, "Writing rome-trip/x.txt", ToolState.Denied, "You said no"),
+            ToolSummary("1", PhoneTools.CREATE_PROJECT, "Creating project Rome trip", ToolState.Done, "Created the project \"rome-trip\"."),
+            ToolSummary("2", PhoneTools.WRITE, "Writing rome-trip/packing_list.md", ToolState.Done, "Created rome-trip/packing_list.md (486 B)."),
+            ToolSummary("3", PhoneTools.READ, "Reading rome-trip/packing_list.txt", ToolState.Failed, "There's no file"),
+            ToolSummary("4", PhoneTools.WRITE, "Writing rome-trip/packing_list.txt", ToolState.Denied, "You said no"),
         )
+        val chat = listOf(
+            UiMessage("u", Role.User, "Start a project"),
+            UiMessage("a", Role.Assistant, "I've created packing_list.txt and added Sunscreen.", tools = steps),
+        )
+        val record = ledger(chat, work::filesIn)
         assertEquals(
-            "[Tools: Writing rome-trip/packing_list.md: Created rome-trip/packing_list.md (486 B). Writing rome-trip/x.txt: the user said no, so it wasn't done.]",
-            toolNotes(steps),
-        )
-        val history = said(
             listOf(
-                UiMessage("u", Role.User, "Start a project"),
-                UiMessage("a", Role.Assistant, "Done!", tools = steps),
-                UiMessage("e", Role.Assistant, ""),
-            ),
+                "[SHIELD's record of this chat's file work, from the tools' results. Trust it over what earlier replies say.",
+                "- Creating project Rome trip: Created the project \"rome-trip\".",
+                "- Writing rome-trip/packing_list.md: Created rome-trip/packing_list.md (486 B).",
+                "- Writing rome-trip/packing_list.txt: the user said no, so it wasn't done.",
+                "Files now in rome-trip: packing_list.md.]",
+            ).joinToString("\n"),
+            record,
         )
-        assertEquals(2, history.size)
-        assertTrue(history[1].text.startsWith("[Tools: Writing rome-trip/packing_list.md"))
-        assertTrue(history[1].text.endsWith("\n\nDone!"))
+        assertTrue(changedFiles(chat[1]))
+        assertEquals("", ledger(listOf(chat[0]), work::filesIn))
+        // The model's own words go back as they were, with no tool lines in its voice
+        assertEquals(chat.map { it.text }, said(chat).map { it.text })
+    }
+
+    @Test
+    fun `words that claim a change no tool made are caught`() = runBlocking {
+        assertTrue(PhoneToolRunner.claimsChange("I added sunscreen to the packing list file in the Rome trip project."))
+        assertTrue(PhoneToolRunner.claimsChange("I\u2019ve created a new file named packing_list.txt"))
+        assertTrue(PhoneToolRunner.claimsChange("Your notes have been saved."))
+        assertFalse(PhoneToolRunner.claimsChange("Here's a packing list for Rome: passport, sunscreen."))
+        assertFalse(PhoneToolRunner.claimsChange("I made a mistake earlier, sorry."))
+        val claim = "I added sunscreen to the packing list."
+        assertEquals(PhoneToolRunner.NO_CHANGE, runner.check(claim))
+        // A change that worked backs the same words up
+        val auto = PhoneToolRunner(tools, approvals, "t2", "chat", PermissionMode.Auto) { }
+        auto.call(req(PhoneTools.EDIT, "path" to "rome-trip/packing_list.md", "old_text" to "- Passport", "new_text" to "- Passport\n- Sunscreen"))
+        assertEquals(null, auto.check(claim))
+        // Read-only chats can't write, so they aren't sent back
+        val reader = PhoneToolRunner(tools, approvals, "t3", "chat", PermissionMode.ReadOnly) { }
+        assertEquals(null, reader.check(claim))
     }
 
     @Test

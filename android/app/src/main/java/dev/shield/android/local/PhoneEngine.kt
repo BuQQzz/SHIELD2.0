@@ -49,28 +49,6 @@ data class ContextUse(
 data class Reply(val stats: Stats?, val context: ContextUse?, val stopped: Boolean)
 
 /**
- * What a chat's model is given besides its messages: [instructions], and
- * [tools] as OpenAPI declarations (JSON), which [call] runs. No tools: a
- * plain chat.
- */
-class Kit(
-    val instructions: String,
-    val tools: List<String> = emptyList(),
-    val call: suspend (ToolRequest) -> String = { "" },
-) {
-    /**
-     * Changes when the tools change, so a held conversation is started
-     * again. Not the instructions: they're read when a conversation starts,
-     * and a held one already saw what changed them (a new project, a note)
-     * in its tool results. Starting again for those threw that away.
-     */
-    val key: String get() = tools.joinToString()
-
-    /** About how many tokens it adds to every message */
-    val tokens: Int get() = PhoneEngine.estimate(instructions) + tools.sumOf { PhoneEngine.estimate(it) }
-}
-
-/**
  * Runs one phone model at a time with Google's LiteRT-LM. Every call into
  * the library happens on one worker thread, since its handles aren't
  * thread-safe; replies stream back on the library's own threads.
@@ -156,39 +134,20 @@ class PhoneEngine(
         kit: Kit,
         stop: AtomicBoolean,
         onText: (String) -> Unit,
+        onReset: () -> Unit = {},
     ): Reply {
-        val conv = withContext(worker) { conversationFor(chatId, history, text, kit) }
-        var next = Message.user(text)
-        var wrote = false
-        val made = mutableMapOf<String, Int>()
-        var rounds = 0
+        val (conv, fresh) = withContext(worker) { conversationFor(chatId, history, text, kit) }
+        // SHIELD's record goes with the question to a conversation that hasn't seen it yet
+        val question = if (kit.record.isNotBlank() && (fresh || kit.recordEveryTime)) "$text\n\n${kit.record}" else text
+        val turn = Turn()
         try {
-            while (true) {
-                var fresh = true
-                val calls = stream(conv, next, stop) { piece ->
-                    // Words after a round of tools start a new paragraph
-                    val out = if (fresh && wrote) "\n\n" + piece.trimStart() else piece
-                    fresh = false
-                    wrote = true
-                    onText(out)
-                }
-                if (stop.get() || calls.isEmpty()) break
-                rounds++
-                if (rounds > MAX_ROUNDS + 1) break
-                val answers = calls.map { c ->
-                    val request = ToolRequest(c.name, c.arguments)
-                    val key = c.name + c.arguments.toSortedMap()
-                    val times = (made[key] ?: 0) + 1
-                    made[key] = times
-                    val result = when {
-                        rounds > MAX_ROUNDS -> "Stop using tools now. Answer the user with what you have."
-                        times > 2 -> "You made this exact call already and its result is above. Use it, or answer the user."
-                        else -> kit.call(request)
-                    }
-                    Content.ToolResponse(c.name, mapOf("result" to result))
-                }
-                if (stop.get()) break
-                next = Message.tool(Contents.of(answers))
+            var words = rounds(conv, Message.user(question), kit, turn, stop, onText)
+            val told = if (stop.get()) null else kit.check(words)
+            if (told != null) {
+                // Its words said a file changed and none did: once more, to do it or to say so
+                onReset()
+                words = rounds(conv, Message.user(told), kit, turn, stop, onText)
+                if (!stop.get() && kit.check(words) != null) onText("\n\n" + kit.unbacked)
             }
         } catch (e: Throwable) {
             withContext(worker) { dropConversation() }
@@ -206,6 +165,55 @@ class PhoneEngine(
             val used = runCatching { conv.getTokenCount() }.getOrNull()
             Reply(stats, used?.let { ContextUse(it, window, dropped, fixed) }, stopped = false)
         }
+    }
+
+    /** One reply's tool rounds and repeated calls, across its runs */
+    private class Turn {
+        var rounds = 0
+        val made = mutableMapOf<String, Int>()
+    }
+
+    /**
+     * Sends [first], then answers each round of tool calls, until the model
+     * writes words without a call; returns those words.
+     */
+    private suspend fun rounds(
+        conv: Conversation,
+        first: Message,
+        kit: Kit,
+        turn: Turn,
+        stop: AtomicBoolean,
+        onText: (String) -> Unit,
+    ): String {
+        var next = first
+        val words = StringBuilder()
+        while (true) {
+            var fresh = true
+            val calls = stream(conv, next, stop) { piece ->
+                // Words after a round of tools start a new paragraph
+                val out = if (fresh && words.isNotEmpty()) "\n\n" + piece.trimStart() else piece
+                fresh = false
+                words.append(out)
+                onText(out)
+            }
+            if (stop.get() || calls.isEmpty()) break
+            turn.rounds++
+            if (turn.rounds > MAX_ROUNDS + 1) break
+            val answers = calls.map { c ->
+                val key = c.name + c.arguments.toSortedMap()
+                val times = (turn.made[key] ?: 0) + 1
+                turn.made[key] = times
+                val result = when {
+                    turn.rounds > MAX_ROUNDS -> "Stop using tools now. Answer the user with what you have."
+                    times > 2 -> "You made this exact call already and its result is above. Use it, or answer the user."
+                    else -> kit.call(ToolRequest(c.name, c.arguments))
+                }
+                Content.ToolResponse(c.name, mapOf("result" to result))
+            }
+            if (stop.get()) break
+            next = Message.tool(Contents.of(answers))
+        }
+        return words.toString()
     }
 
     /** Sends [message] and streams the answer's words to [onText]; returns the tools it calls */
@@ -243,12 +251,13 @@ class PhoneEngine(
         return synchronized(calls) { calls.toList() }
     }
 
-    private fun conversationFor(chatId: String, history: List<Said>, text: String, kit: Kit): Conversation {
+    /** The conversation for [chatId], and whether it was started just now */
+    private fun conversationFor(chatId: String, history: List<Said>, text: String, kit: Kit): Pair<Conversation, Boolean> {
         val e = engine ?: error("No model is loaded on this phone.")
         conversation?.takeIf { holds == chatId to history.size && heldKey == kit.key }?.let { c ->
             // Room for the question and a long answer, else start it again shorter
             val used = runCatching { c.getTokenCount() }.getOrDefault(window)
-            if (used + estimate(text) + RESERVE <= window) return c
+            if (used + estimate(text) + RESERVE <= window) return c to false
         }
         dropConversation()
         val from = keepFrom(history, text, window, kit.tokens)
@@ -268,7 +277,7 @@ class PhoneEngine(
         heldKey = kit.key
         fixed = kit.tokens
         dropped = from
-        return c
+        return c to true
     }
 
     /** A tool as the library takes it; SHIELD runs the calls, so execute is never used */
