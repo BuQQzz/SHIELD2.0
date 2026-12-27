@@ -500,6 +500,10 @@ class ShieldViewModel(app: Application) : AndroidViewModel(app) {
 
     fun answer(allow: Boolean) {
         val a = _chat.value.approval ?: return
+        if (PhoneChats.owns(_chat.value.chatId)) {
+            phone.answer(a.approvalId, allow)
+            return
+        }
         connection.send(ApprovalAnswer(a.approvalId, if (allow) ApprovalDecision.AllowOnce else ApprovalDecision.Deny))
     }
 

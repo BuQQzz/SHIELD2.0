@@ -1,5 +1,11 @@
 package dev.shield.android.chat
 
+import dev.shield.android.local.Kit
+import dev.shield.android.local.tools.PhoneMemory
+import dev.shield.android.local.tools.PhonePrompt
+import dev.shield.android.local.tools.PhoneTools
+import dev.shield.android.local.tools.Workspace
+import dev.shield.android.protocol.PermissionMode
 import android.app.Application
 import android.content.Context
 import androidx.core.content.edit
@@ -42,7 +48,7 @@ import kotlinx.coroutines.withContext
 sealed interface EngineState {
     data object Idle : EngineState
     data object Loading : EngineState
-    data class Ready(val chip: Chip) : EngineState
+    data class Ready(val chip: Chip, val drafts: Boolean = false) : EngineState
     data class Failed(val reason: String) : EngineState
 }
 
@@ -75,6 +81,12 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
     private val prefs = app.getSharedPreferences("phone-chats", Context.MODE_PRIVATE)
     private val cache = ChatCache(File(app.filesDir, "phone-chats"))
     private val disk = Dispatchers.IO.limitedParallelism(1)
+
+    /** Projects: folders of files the model keeps, where the user can reach them over USB */
+    val workspace = Workspace(File(app.getExternalFilesDir(null) ?: app.filesDir, "projects"))
+    val memory = PhoneMemory(File(app.filesDir, "memory/notes.json"), { _chats.value }, { id -> cache.chat(id)?.messages })
+    private val tools = PhoneTools(workspace, memory)
+    private val approvals = PhoneApprovals()
 
     private val _panel = MutableStateFlow(
         PhonePanel(
@@ -142,7 +154,8 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
      */
     private fun afterDying(): EngineState {
         val m = PhoneModels.byId(prefs.getString(STARTING, null)) ?: return EngineState.Idle
-        prefs.edit { remove(STARTING) }
+        // If drafting ahead was what failed, the next start leaves it out
+        prefs.edit { remove(STARTING).putBoolean(NO_DRAFT + m.id, true) }
         return EngineState.Failed(
             "SHIELD stopped while ${m.name} was starting, most likely because memory ran short. " +
                 "Pick it again to retry, or choose a smaller model.",
@@ -182,14 +195,15 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
         loading = scope.launch {
             // Written before it starts, so a death while starting is known next time
             withContext(disk) { prefs.edit(commit = true) { putString(STARTING, m.id) } }
-            val result = runCatching { engine.load(files.file(m)) }
+            val draft = m.canDraft(memoryGb) && !prefs.getBoolean(NO_DRAFT + m.id, false)
+            val result = runCatching { engine.load(files.file(m), draft) }
             prefs.edit { remove(STARTING) }
             // Picked another model meanwhile: that one loads instead
             if (_panel.value.active != m.id) return@launch
             _panel.update {
                 it.copy(
                     engine = result.fold(
-                        { chip -> EngineState.Ready(chip) },
+                        { s -> EngineState.Ready(s.chip, s.drafts) },
                         { e -> EngineState.Failed(startFailure(e)) },
                     ),
                 )
@@ -236,9 +250,8 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
         val chatId = chat.chatId ?: (PREFIX + UUID.randomUUID())
         val turnId = UUID.randomUUID().toString()
         // Everything before the question and its empty reply
-        val history = chat.messages.dropLast(2)
-            .filter { it.text.isNotBlank() }
-            .map { Said(it.role == Role.User, it.text) }
+        val before = chat.messages.dropLast(2)
+        val history = said(before)
         val stop = AtomicBoolean(false)
         running = turnId to stop
         scope.launch {
@@ -252,11 +265,30 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
                     loading?.join()
                 }
                 (_panel.value.engine as? EngineState.Failed)?.let { throw NotStarted(it.reason) }
-                engine.reply(chatId, history, text, stop) { piece ->
-                    val n = seq.getAndIncrement()
-                    apply(TurnToken(turnId, n, piece))
-                    if (n % 4 == 0) onContext(chatId, liveContext(chat.context, text, n + 1, engine.window))
+                val mode = chat.mode ?: PermissionMode.Ask
+                val runner = PhoneToolRunner(tools, approvals, turnId, chatId, mode, apply)
+                val kit = withContext(Dispatchers.IO) {
+                    Kit(
+                        PhonePrompt.instructions(workspace.projects(), memory.notesForInstructions(), readOnly = tools.offered(mode).none { it.asks != null }),
+                        tools.offered(mode).map { it.declaration().toString() },
+                        runner::call,
+                        record = ledger(before, workspace::filesIn),
+                        // The last reply changed files: the record has news for a held conversation too
+                        recordEveryTime = changedFiles(before.lastOrNull { it.role != Role.User }),
+                        check = runner::check,
+                        unbacked = PhoneToolRunner.NO_CHANGE_NOTE,
+                    )
                 }
+                engine.reply(
+                    chatId, history, text, kit, stop,
+                    onText = { piece ->
+                        val n = seq.getAndIncrement()
+                        apply(TurnToken(turnId, n, piece))
+                        if (n % 4 == 0) onContext(chatId, liveContext(chat.context, text, n + 1, engine.window))
+                    },
+                    // Words about a change that never happened are taken back before the retry
+                    onReset = { apply(TurnToken(turnId, seq.getAndIncrement(), "", reset = true)) },
+                )
             }
             if (running?.first == turnId) running = null
             val title = if (chat.chatId == null) titleOf(text) else null
@@ -274,7 +306,11 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
 
     fun stop(turnId: String?) {
         running?.takeIf { it.first == turnId }?.second?.set(true)
+        turnId?.let(approvals::denyAll)
     }
+
+    /** The user's answer to a write the phone's model asked for */
+    fun answer(approvalId: String, allow: Boolean) = approvals.answer(approvalId, allow)
 
     /** A saved phone chat, as a chat frame, and how full it was */
     suspend fun open(chatId: String): Pair<Chat, ContextUse?>? = withContext(disk) {
@@ -324,6 +360,9 @@ class PhoneChats(app: Application, private val scope: CoroutineScope) {
 
         /** The model being started, cleared once it has (or has failed) */
         private const val STARTING = "starting-model"
+
+        /** Then a model id: it stopped SHIELD while starting, so it starts without drafting ahead */
+        private const val NO_DRAFT = "no-draft-"
 
         /** Why [m] won't run here, and what will */
         fun tooBig(m: PhoneModel, memoryGb: Int): String {

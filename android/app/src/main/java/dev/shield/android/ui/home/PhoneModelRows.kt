@@ -132,7 +132,7 @@ fun PhoneSection(
 
 private fun engineDetail(e: EngineState) = when (e) {
     EngineState.Loading, EngineState.Idle -> "Starting…"
-    is EngineState.Ready -> if (e.chip == Chip.Gpu) "In use · on the GPU" else "In use · on the CPU"
+    is EngineState.Ready -> (if (e.chip == Chip.Gpu) "In use · on the GPU" else "In use · on the CPU") + if (e.drafts) " · MTP" else ""
     is EngineState.Failed -> "Didn't start"
 }
 
