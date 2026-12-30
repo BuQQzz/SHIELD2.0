@@ -95,6 +95,15 @@ const ANNOUNCED_STEP =
   /\b(?:i'll|i will|let me|i'm going to|i am going to|i need to)\s+(?:(?:now|first|then|also|just)\s+)*(?:read|write|append|add|edit|create|update|check|open|list|look|search|fix|replace|insert|make|use|call|save|apply|run|fetch|get|try)\b/i;
 
 /**
+ * An offer that waits for the user: "if that isn't your number, just tell me
+ * the right one and I'll update all four places". Taken for a promise, it
+ * cost Bonsai 2.5 MTP three more steps, and its clear answer was replaced by
+ * a technical one (website test, 2026-12-30)
+ */
+const WAITS_FOR_USER =
+  /\b(?:if|once|when|whenever|as soon as)\b[^.]*\byou(?:r|'d|'re)?\b|\b(?:tell|send|give|show|paste) me\b|^(?:and\s+|but\s+)?if\s+(?!i\b)/i;
+
+/**
  * A reply after tool results whose last sentence says what it will do
  * next, with no call: the turn ended there and nothing was done. Qwen3.8
  * IQ1_M ended a turn on "I'll append the new section at the end of the
@@ -115,7 +124,7 @@ export function endsByAnnouncing(assistantContent: string): boolean {
   // folder and cd into it:" with no call (2026-11-24)
   // ...also when the line is bold: "**Step 2 — which python3 is used now:**"
   if (last.replace(/[*_`\s]+$/, "").endsWith(":")) return true;
-  return ANNOUNCED_STEP.test(last);
+  return ANNOUNCED_STEP.test(last) && !WAITS_FOR_USER.test(last);
 }
 
 export function buildActNowPrompt(cloud = false): string {

@@ -5,6 +5,7 @@ import { isDelegateTool } from "../../agents/delegate";
 import type { ToolCallRequest } from "../mcpToolHandler";
 import type { MCPToolResult } from "@/types/electron";
 import { callSignature } from "./callSignature";
+import { newTurnPages, type TurnPages } from "./pageCheck";
 import { runToolCall } from "./runToolCall";
 import type { MCPMessageHandlerProps } from "./toolLoopProps";
 
@@ -38,6 +39,7 @@ export interface TurnState {
   failures: Map<string, number>;
   /** Code files changed in this turn and not run since (runReminder.ts) */
   notRun: Set<string>;
+  pages: TurnPages;
 }
 
 export function newTurnState(): TurnState {
@@ -52,6 +54,7 @@ export function newTurnState(): TurnState {
     newSteps: 0,
     failures: new Map(),
     notRun: new Set(),
+    pages: newTurnPages(),
   };
 }
 
@@ -82,7 +85,8 @@ export function startDelegations(
     if (batch.length > 1) {
       const runs = inPool(
         batch.map(
-          (call) => () => runToolCall(call, onToolCallDetected, readFile)
+          (call) => () =>
+            runToolCall(call, onToolCallDetected, readFile, state.pages.checked)
         ),
         parallelDelegations
       );

@@ -452,7 +452,23 @@ export interface ConversationAPI {
   }>;
   /** What SHIELD sees of a project, for drafting AGENTS.md */
   projectFacts: (folder: string) => Promise<string>;
-  checkPage: (file: string) => Promise<{ errors: string[]; blocked: string[] }>;
+  checkPage: (file: string) => Promise<{
+    errors: string[];
+    blocked: string[];
+    unstyled?: { css: string[] };
+    phone?: {
+      over: number;
+      wide: string[];
+      overlaps: [string, string][];
+      noViewport: boolean;
+      behind?: [string, string][];
+      cramped?: string[];
+      zooms?: string[];
+    };
+    scripts?: string[];
+    repeated?: string[];
+    faint?: [string, string, string][];
+  }>;
 }
 
 export interface AppSettings {

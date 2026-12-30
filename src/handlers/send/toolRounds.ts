@@ -2,6 +2,7 @@
 
 import type { Message } from "../../hooks/useLlama";
 import { withSteer } from "../steer";
+import { saidNotToRun } from "../runReminder";
 import { runRulesFor } from "../runRules";
 import { orchestratorRounds } from "../../agents/delegate";
 import { useGenerationStore } from "../../store/generationStore";
@@ -29,6 +30,7 @@ export async function runToolRounds(
     MessageHandlerProps["handleToolCallRequest"]
   >,
   {
+    content,
     settings,
     teamMode,
     turn,
@@ -44,6 +46,8 @@ export async function runToolRounds(
       currentModelId,
     },
   }: {
+    /** The user's message */
+    content: string;
     settings: SendSettings;
     teamMode: boolean;
     turn: number;
@@ -86,13 +90,15 @@ export async function runToolRounds(
     isStopped: () => useGenerationStore.getState().turnOver(turn),
     readFile: readProjectFile,
     retryEmptyReply: true,
-    remindToRun: Boolean(
-      getModelById(
-        currentModelId ??
-          useConversationStore.getState().currentConversation?.modelId ??
-          ""
-      )?.remindToRun
-    ),
+    remindToRun:
+      !saidNotToRun(content) &&
+      Boolean(
+        getModelById(
+          currentModelId ??
+            useConversationStore.getState().currentConversation?.modelId ??
+            ""
+        )?.remindToRun
+      ),
     // One result at most the gap between CLEAR_TO and COMPACT_AT (~3
     // chars per token): after making room, the next result does not
     // set it off again. At a third of the window, each web page after

@@ -3,6 +3,7 @@
 import { unrunToolCallsNote } from "../mcpMessageHandler";
 import { readFailedEditFiles, takeLedgerNote } from "../workLedger";
 import { readProjectFile } from "../projectFile";
+import { userEditsNote } from "../userEdits";
 import { recallFor } from "../memoryRecall";
 import { forgetPlanSeen, planRemarks, takePlanNote } from "../sessionPlan";
 import { isCarryOn, resumeNote } from "../resumeNote";
@@ -106,6 +107,8 @@ export async function modelMessage(
   // session's plan while steps are open: it lives on the conversation,
   // so clearing the model's history never loses it
   if (fileTools && currentConversation) {
+    const edits = await userEditsNote(currentConversation.id, readProjectFile);
+    if (edits) messageWithContext += `\n\n${edits}`;
     const files = await readFailedEditFiles(
       currentConversation.messages,
       readProjectFile

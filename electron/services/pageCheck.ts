@@ -14,12 +14,39 @@ import { BrowserWindow, session } from "electron";
 import fs from "fs";
 import path from "path";
 import { pathToFileURL } from "url";
+import { FAINT_TEXT } from "./page-check/faintText.js";
+import { phoneFit, type PhoneFit } from "./page-check/phoneFit.js";
+import {
+  LOCAL_SCRIPTS,
+  NO_STYLES,
+  REPEATED_IDS,
+  stylesheetsNear,
+} from "./page-check/pageParts.js";
 
 /** How long the page runs after it loads, for timers and late errors */
 const SETTLE_MS = 1500;
 /** The whole check, at most */
 const LIMIT_MS = 10_000;
 const MAX_ERRORS = 5;
+
+/** What a check found */
+export interface PageReport {
+  errors: string[];
+  blocked: string[];
+  /** Set when the page has text but no styles at all */
+  unstyled?: {
+    /** Stylesheets next to the page that it does not load */
+    css: string[];
+  };
+  /** Left out when the page has no design, or could not be measured */
+  phone?: PhoneFit;
+  /** Names of the script files on this computer that the page loads */
+  scripts?: string[];
+  /** Ids on more than one element: often a part of the page added twice */
+  repeated?: string[];
+  /** Text one can hardly see: element, its colour, the colour behind it */
+  faint?: [string, string, string][];
+}
 
 /** Addresses the check in progress refused */
 let blocked: string[] = [];
@@ -50,17 +77,13 @@ function pageSession(): Electron.Session {
  * outside the computer it tried to reach (refused here, so errors that
  * follow may come from that). Empty when nothing did.
  */
-export function checkPage(
-  file: string
-): Promise<{ errors: string[]; blocked: string[] }> {
+export function checkPage(file: string): Promise<PageReport> {
   const run = queue.then(() => checkOne(file));
   queue = run.catch(() => {});
   return run;
 }
 
-async function checkOne(
-  file: string
-): Promise<{ errors: string[]; blocked: string[] }> {
+async function checkOne(file: string): Promise<PageReport> {
   if (
     !path.isAbsolute(file) ||
     !/\.html?$/i.test(file) ||
@@ -84,6 +107,11 @@ async function checkOne(
     },
   });
   const errors: string[] = [];
+  let noStyles = false;
+  let phone: PhoneFit | undefined;
+  let scripts: string[] = [];
+  let repeated: string[] = [];
+  let faint: [string, string, string][] = [];
   const add = (text: string) => {
     if (errors.length < MAX_ERRORS && !errors.includes(text)) errors.push(text);
   };
@@ -118,7 +146,29 @@ async function checkOne(
   });
   try {
     await Promise.race([
-      win.loadURL(url).then(() => new Promise((r) => setTimeout(r, SETTLE_MS))),
+      win
+        .loadURL(url)
+        .then(() => new Promise((r) => setTimeout(r, SETTLE_MS)))
+        .then(() => contents.executeJavaScript(LOCAL_SCRIPTS))
+        .then((names) => {
+          scripts = names as string[];
+          return contents.executeJavaScript(REPEATED_IDS);
+        })
+        .then((ids) => {
+          repeated = ids as string[];
+          return contents.executeJavaScript(NO_STYLES);
+        })
+        .then((none) => {
+          noStyles = none === true;
+          return noStyles ? [] : contents.executeJavaScript(FAINT_TEXT);
+        })
+        .then((texts) => {
+          faint = texts as [string, string, string][];
+          return noStyles ? undefined : phoneFit(contents);
+        })
+        .then((fit) => {
+          phone = fit;
+        }),
       new Promise((r) => setTimeout(r, LIMIT_MS)),
     ]);
   } catch (error) {
@@ -132,5 +182,18 @@ async function checkOne(
       await closed;
     }
   }
-  return { errors, blocked: blocked.slice(0, MAX_ERRORS) };
+  const css = noStyles ? stylesheetsNear(file) : [];
+  return {
+    errors,
+    blocked: blocked.slice(0, MAX_ERRORS),
+    // A refused address may hold the design (a CDN's), unless there is a
+    // stylesheet here that the page leaves out
+    ...(noStyles && (css.length > 0 || blocked.length === 0)
+      ? { unstyled: { css } }
+      : {}),
+    ...(phone ? { phone } : {}),
+    ...(scripts.length > 0 ? { scripts } : {}),
+    ...(repeated.length > 0 ? { repeated } : {}),
+    ...(faint.length > 0 ? { faint } : {}),
+  };
 }

@@ -1,6 +1,7 @@
 import { readFailedEditFiles, recordNoteFor } from "../workLedger";
 import { readProjectFile } from "../projectFile";
 import { checkPlan } from "../sessionPlan";
+import { unbackedClaimsNote } from "../unbackedClaims";
 import { useConversationStore } from "@/stores/conversation-store";
 import { useTeamStore } from "@/stores/team-store";
 import { unbackedRoleNote } from "../../agents/teamClaims";
@@ -9,6 +10,7 @@ import { unbackedRoleNote } from "../../agents/teamClaims";
  * After a turn in a code session: when the final reply talks about a change
  * whose edit failed and is still not in the file, put SHIELD's record under
  * the reply, for the user; and check the plan's completed steps the same way.
+ * With them, reviews and figures on a page that nobody gave the model.
  */
 export async function noteUnappliedEdits(): Promise<void> {
   const conversation = useConversationStore.getState().currentConversation;
@@ -30,7 +32,13 @@ export async function noteUnappliedEdits(): Promise<void> {
         )
       )
     : "";
-  const combined = [note, teamNote].filter(Boolean).join(" ");
+  const claims = await unbackedClaimsNote(
+    conversation.messages,
+    readProjectFile
+  );
+  const combined = [[note, teamNote].filter(Boolean).join(" "), claims]
+    .filter(Boolean)
+    .join("\n");
   if (!combined) return;
   useConversationStore.getState().updateConversation({
     messages: conversation.messages.map((message) =>

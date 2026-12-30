@@ -124,6 +124,44 @@ describe("useMCPDialogs - writes", () => {
     expect(callTool.mock.calls.at(-1)?.[0].tool).toBe("write_file");
   });
 
+  it("writes the text it holds when the rewrite is confirmed", async () => {
+    const written: unknown[] = [];
+    const callTool = vi.fn(
+      async (call: { tool: string; arguments: Record<string, unknown> }) => {
+        if (call.tool === "write_file") written.push(call.arguments.content);
+        return call.tool === "get_file_info"
+          ? text("size: 10388\nisFile: true")
+          : call.tool === "read_text_file"
+            ? text(script)
+            : text("Successfully wrote");
+      }
+    );
+    const { result } = renderHook(() => useMCPDialogs({ callTool, policy }));
+    const send = async (content: string) => {
+      let outcome: MCPToolResult | undefined;
+      await act(async () => {
+        outcome = await result.current.handleToolCallRequest(
+          write("script.js", content)
+        );
+      });
+      return outcome;
+    };
+    const rewritten = `${script}\nexport { value0 };`;
+    expect((await send(rewritten))?.error).toContain(
+      "the content USE_HELD_TEXT"
+    );
+    expect((await send("USE_HELD_TEXT"))?.success).toBe(true);
+    expect(written).toEqual([rewritten]);
+
+    // Written once: the text is gone, and the file is never blanked
+    for (const nothing of ["", "USE_HELD_TEXT"]) {
+      const again = await send(nothing);
+      expect(again?.success).toBe(false);
+      expect(again?.error).toContain("not holding any text for script.js");
+    }
+    expect(written).toHaveLength(1);
+  });
+
   it.each([
     ["cut short", script.slice(0, 7000)],
     // Qwen3.8 IQ1_M retyped a 6,101-character file at 6,500, changing lines

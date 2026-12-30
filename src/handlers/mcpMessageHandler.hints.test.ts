@@ -139,7 +139,11 @@ describe("multi-round tool chaining", () => {
       i % 50 === 0 ? `def step_${i + 1}(args):` : `    x = ${i + 1}`
     );
     const file = `${lines.join("\n")}\n`;
-    const read = async (args: Record<string, unknown>, data: string) => {
+    const read = async (
+      args: Record<string, unknown>,
+      data: string,
+      disk = file
+    ) => {
       const addMessage = vi.fn();
       await processMCPToolCalls(
         {
@@ -155,7 +159,7 @@ describe("multi-round tool chaining", () => {
           addMessage,
           continueConversation: vi.fn().mockResolvedValue("ok"),
           maxToolRounds: 1,
-          readFile: vi.fn().mockResolvedValue(file),
+          readFile: vi.fn().mockResolvedValue(disk),
         }
       );
       return (addMessage.mock.calls[0]?.[0] as Message).content;
@@ -196,6 +200,19 @@ describe("multi-round tool chaining", () => {
       lines.slice(0, 40).join("\n")
     );
     expect(small).not.toContain("Outline");
+    // A web page too, with its sections in the outline
+    const page = [
+      "<style>",
+      "/* ---- Hero ---- */",
+      ...Array.from({ length: 400 }, (_, i) => `.a${i} { color: red; }`),
+      "</style>",
+      '<section id="menu">',
+      "<p>Bread</p>",
+    ].join("\n");
+    const shownPage = await read({ path: "/p/index.html" }, page, page);
+    expect(shownPage).toContain("2: /* ---- Hero ---- */");
+    expect(shownPage).toContain('404: <section id="menu">');
+    expect(shownPage).not.toContain("Bread");
     const notes = await read({ path: "/p/notes.md" }, file);
     expect(notes).not.toContain("Outline");
   });

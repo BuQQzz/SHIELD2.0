@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { changedCodeFile, filesRun, runReminder } from "./runReminder";
+import {
+  changedCodeFile,
+  filesRun,
+  runReminder,
+  saidNotToRun,
+} from "./runReminder";
 
 describe("run reminder (g28 step 17)", () => {
   it("notes successful writes and edits of code files only", () => {
@@ -64,5 +69,47 @@ describe("run reminder (g28 step 17)", () => {
     expect(text).toContain("you changed spend.py");
     expect(text).toContain("throwaway data");
     expect(text).toContain("If the user asked you not to run it");
+  });
+});
+
+describe("a user who said not to run it (2026-12-30)", () => {
+  it("is recognised by their words", () => {
+    for (const text of [
+      "Find and fix the bugs. Do not run it.",
+      "fix it but dont run anything",
+      "Clean it up without running it",
+      "Don’t execute the script",
+    ])
+      expect(saidNotToRun(text)).toBe(true);
+    for (const text of [
+      "it does not run, can you fix it?",
+      "the script won't run",
+      "run it when you are done",
+      "why doesn't it run?",
+    ])
+      expect(saidNotToRun(text)).toBe(false);
+  });
+});
+
+describe("filesRun with the test inside the command (2026-12-30)", () => {
+  it("counts a file a heredoc or -e script loads", () => {
+    const heredoc =
+      "cat > /tmp/t.js <<'EOF'\nconst p = '/p/js/main.js';\nrequire(p);\nEOF\nnode /tmp/t.js; rm /tmp/t.js";
+    expect(filesRun(heredoc, ["main.js", "other.js"])).toEqual(["main.js"]);
+    expect(
+      filesRun("node -e '\nrequire(\"/p/js/main.js\");\n'", ["main.js"])
+    ).toEqual(["main.js"]);
+  });
+
+  it("does not count one that is only written", () => {
+    expect(
+      filesRun("cat > /p/main.js <<'EOF'\nlet a = 1;\nEOF", ["main.js"])
+    ).toEqual([]);
+    expect(
+      filesRun(
+        "cat > /p/main.js <<'EOF'\nlet a;\nEOF\nnode --check /p/main.js",
+        ["main.js"]
+      )
+    ).toEqual([]);
   });
 });

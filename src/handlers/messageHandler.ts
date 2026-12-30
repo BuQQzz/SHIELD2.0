@@ -9,6 +9,8 @@ import type { MessageHandlerProps } from "./send/handlerProps";
 import { modelMessage } from "./send/modelMessage";
 import { firstReply } from "./send/firstReply";
 import { runToolRounds } from "./send/toolRounds";
+import { readProjectFile } from "./projectFile";
+import { keepFiles } from "./userEdits";
 import { noteUnappliedEdits } from "./send/unappliedEdits";
 
 export { generateMessageId } from "./send/messageId";
@@ -126,6 +128,7 @@ export function createMessageHandler(props: MessageHandlerProps) {
       // Check for MCP tool calls in the AI response
       if (handleToolCallRequest) {
         await runToolRounds(assistantMessage, handleToolCallRequest, {
+          content,
           settings,
           teamMode,
           turn,
@@ -180,6 +183,11 @@ export function createMessageHandler(props: MessageHandlerProps) {
     } finally {
       setIsGenerating(false);
       const open = useConversationStore.getState().currentConversation;
+      // As the turn leaves them, stopped or not: what differs by the next
+      // message was changed by someone else
+      if (open && open.id === turnChat && kindOf(open) === "code") {
+        await keepFiles(open.id, open.messages, readProjectFile);
+      }
       if (open && open.id === turnChat && open.turnRunning) {
         useConversationStore
           .getState()
