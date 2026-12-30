@@ -69,9 +69,13 @@ describe("buildServerArgs", () => {
     expect(serverEnv(placement, { PATH: "/bin" })).toEqual({
       PATH: "/bin",
       GGML_CUDA_DISABLE_GRAPHS: "1",
+      LLAMA_ARG_CHECKPOINT_MIN_SPACING_NT: "1024",
     });
-    const env = { PATH: "/bin" };
-    expect(serverEnv({ allLayersOnGpu: true, ubatchSize: 512 }, env)).toBe(env);
+    // The user's own setting wins
+    const env = { PATH: "/bin", LLAMA_ARG_CHECKPOINT_MIN_SPACING_NT: "4096" };
+    expect(serverEnv({ allLayersOnGpu: true, ubatchSize: 512 }, env)).toEqual(
+      env
+    );
   });
 
   // llama-server cuts a thought off at the budget and the model carries on

@@ -4,6 +4,7 @@ import {
   isRemovalNote,
   shouldCompact,
   clearingWorthIt,
+  LOCAL_MIN_CLEAR_SHARE,
   mustCompactAt,
   MUST_COMPACT_AT,
   COMPACT_AT,
@@ -168,6 +169,16 @@ describe("optional clearing between COMPACT_AT and the must-clear share", () => 
   it("keeps a clearing that frees at least 5% of the window", () => {
     // 5% of 32K is ~1,640 tokens, ~4,900 characters
     expect(clearingWorthIt(20000, 600, 32768, 0.7, 5000)).toBe(true);
+  });
+
+  it("waits longer on a local model, where the re-read is waiting time", () => {
+    const local = (tokens: number, freed: number) =>
+      clearingWorthIt(tokens, 600, 32768, 0.7, freed, LOCAL_MIN_CLEAR_SHARE);
+    // The usual clearing in the website runs: 14,000 characters at 21K
+    expect(local(21000, 14000)).toBe(false);
+    expect(local(21000, 27000)).toBe(true);
+    // Past 0.7 it still always runs
+    expect(local(23500, 50)).toBe(true);
   });
 
   it("always clears past the must-clear share", () => {

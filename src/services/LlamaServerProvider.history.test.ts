@@ -133,3 +133,47 @@ describe("the history with native calls", () => {
     ]);
   });
 });
+
+describe("the note for a reopened chat", () => {
+  const WINDOW = 1000;
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("asks for a new note with the system message the server has read", async () => {
+    const capsule = {
+      requests: ["old question"],
+      earlierRequests: 0,
+      steps: [],
+      earlierSteps: 0,
+      note: "State: old question answered.",
+      modelHistory: [
+        user("kept question"),
+        assistant("Kept answer. ".repeat(60)),
+      ],
+      replacedEntries: 2,
+    };
+    const { provider, sent } = connected(WINDOW, "State: all answered.");
+    provider.setChatHistory([
+      user("old question"),
+      assistant("Old answer."),
+      user("kept question"),
+      assistant("Kept answer. ".repeat(60)),
+      user("saved request"),
+      { ...assistant("Saved reply. ".repeat(30)), capsule },
+    ]);
+    await provider.chat("new turn");
+    const before = sent.at(-1)!;
+    await provider.chat("z".repeat(1500));
+
+    // Going back to the saved capsule was not enough: a note was asked for
+    const note = sent.find((request) => !request.stream);
+    expect(note).toBeDefined();
+    expect(note!.messages[0]?.content).toBe(before.messages[0]?.content);
+    expect(sent.at(-1)!.messages[0]?.content).toContain("Earlier in this");
+  });
+});

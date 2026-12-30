@@ -10,7 +10,8 @@
  * The class is built in layers, each a file in llamaServer/, from the
  * bottom up:
  * - sessionState: the fields, and views of them every layer uses
- * - serverProcess: starting, stopping and restarting the server
+ * - serverLaunch: one start of the server (serverExit: how it ends)
+ * - serverProcess: loading, stopping and restarting the server
  * - serverRequests: requests outside the chat stream, provider retries
  * - roomMaking: keeping the history inside the window
  * - contextView: what fills the window, for the chat's meter
@@ -76,6 +77,8 @@ export class LlamaServerProvider extends ChatChecks {
     options: ChatOptions = {},
     restarts = 0
   ): Promise<string> {
+    // Crashed since the last message: started again, not "no model loaded"
+    if (await this.serverDied()) await this.restartServer();
     if (!this.isRunning()) {
       throw new Error("No model loaded. Call loadModel() first");
     }

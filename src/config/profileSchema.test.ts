@@ -37,6 +37,7 @@ describe("profiles/models.json", () => {
       const v = variant as Record<string, unknown> & typeof variant;
       delete v.sampling;
       delete v.tiers;
+      v.description = before.families[2]!.variants[0]!.description;
       v.files = v.files.filter((file) => file.name !== MTP);
       v.uri = before.families[2]!.variants[0]!.uri;
       v.size = before.families[2]!.variants[0]!.size;

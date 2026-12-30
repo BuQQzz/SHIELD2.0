@@ -93,7 +93,7 @@ export const THOUGHT_OUT_NOTE =
   "\n\n[SHIELD: your thinking used up the whole reply limit and nothing was written. Think briefly, then make the next tool call. Do the work in small steps.]";
 
 /**
- * A hosted reply reached its output limit in the middle of a tool call
+ * A reply reached its output limit in the middle of a tool call
  * (LlamaServerProvider): the cut call was not run
  */
 export const CUT_CALL_NOTE =
