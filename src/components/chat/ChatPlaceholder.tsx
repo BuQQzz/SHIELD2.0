@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { FolderOpen, Library, Loader2, Play } from "lucide-react";
 import { folderName } from "@/lib/sessions";
@@ -27,6 +28,36 @@ interface ChatPlaceholderProps {
   code?: { folder?: string; onChooseFolder: () => void };
 }
 
+/** Most loads end well before this */
+const SLOW_LOAD_MS = 10_000;
+
+/**
+ * A load that takes long, explained. The graphics driver prepares a model's
+ * code once and keeps it: 78 s on the first start of Bonsai 2.5 MTP, 2 s on
+ * every later one (RTX 2070 SUPER, 2026-12-30). "Loading…" alone looked stuck.
+ */
+function LoadingModel({ name }: { name: string }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_LOAD_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div className="text-center text-sm text-muted-foreground" role="status">
+      <p className="flex items-center justify-center gap-2">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        Loading {name}…
+      </p>
+      {slow && (
+        <p className="mt-2">
+          The first start can take a minute or two while your computer prepares
+          the model. After that it is much faster.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * Nothing is loaded until the user asks (Settings > Model can load the last
  * model at startup), so without a model this offers one instead of example
@@ -39,12 +70,7 @@ function ModelPrompt({
   onOpenLibrary,
 }: Omit<ChatPlaceholderProps, "modelLoaded" | "onPromptClick">) {
   if (isLoading) {
-    return (
-      <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        Loading {selectedModelName ?? "model"}…
-      </p>
-    );
+    return <LoadingModel name={selectedModelName ?? "model"} />;
   }
 
   return (

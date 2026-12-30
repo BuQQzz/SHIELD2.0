@@ -123,9 +123,7 @@ export function ChatHeader({
           {isLoading ? (
             <span className="flex items-center gap-1 text-sm text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin" />
-              {modelName
-                ? `Loading ${modelName}...`
-                : "Downloading and loading model..."}
+              {modelName ? `Loading ${modelName}...` : "Loading model..."}
             </span>
           ) : error ? (
             <span className="text-sm text-destructive">{error}</span>
