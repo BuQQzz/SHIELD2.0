@@ -6,12 +6,8 @@
  * metadata alone, without loading the model - and recommends a size.
  */
 
-import {
-  GgufInsights,
-  readGgufFileInfo,
-  type GgufFileInfo,
-  type Llama,
-} from "node-llama-cpp";
+import { readGgufFileInfo, type GgufFileInfo } from "node-llama-cpp";
+import { sizeModel, type ModelSizes } from "./gpuMemory.js";
 import { serverMemoryNeed, type MemoryNeed } from "./memoryCheck.js";
 
 /** Context sizes offered, in tokens */
@@ -57,16 +53,19 @@ const SERVER_CONTEXT_SHARE = 0.5;
  */
 export async function planServerContext(
   modelPath: string,
-  llama: Llama,
   vramTotalBytes: number,
   preferred: number,
   /** The file's ServerPlacement puts every layer on the GPU */
   allLayersOnGpu = false
 ): Promise<ContextPlan> {
-  const fileInfo = await readGgufFileInfo(modelPath);
-  let insights: GgufInsights;
+  // The catalog's own size too when it is not a step, as for an unsized
+  // model: Qwen3.8 27B IQ1_M is set to 12k on 8 GB (2026-11-05)
+  const steps = [...new Set([...CONTEXT_STEPS, preferred])].sort(
+    (a, b) => a - b
+  );
+  let model: ModelSizes;
   try {
-    insights = await GgufInsights.from(fileInfo, llama);
+    model = await sizeModel(modelPath, steps);
   } catch (error) {
     // node-llama-cpp cannot size a format it does not know (Bonsai's PQ2_0);
     // llama-server's --fit places the model, so offer sizes without an estimate
@@ -74,39 +73,30 @@ export async function planServerContext(
       `[contextPlanner] Cannot size ${modelPath}, offering unchecked sizes:`,
       error instanceof Error ? error.message : error
     );
-    return planUnsizedServerContext(fileInfo, preferred);
+    return planUnsizedServerContext(
+      await readGgufFileInfo(modelPath),
+      preferred
+    );
   }
-  const trainContextSize = insights.trainContextSize ?? FALLBACK_MAX_CONTEXT;
-  const totalLayers = insights.totalLayers;
+  const trainContextSize = model.trainContextSize ?? FALLBACK_MAX_CONTEXT;
+  const totalLayers = model.totalLayers;
 
-  // The catalog's own size too when it is not a step, as for an unsized
-  // model: Qwen3.8 27B IQ1_M is set to 12k on 8 GB (2026-11-05)
-  const steps = [...new Set([...CONTEXT_STEPS, preferred])].sort(
-    (a, b) => a - b
-  );
-  const sizes = await Promise.all(
-    steps
-      .filter((size) => size <= trainContextSize)
-      .map(async (contextSize) => {
-        const { gpuVram } =
-          await insights.estimateContextResourceRequirementsV2({
-            contextSize,
-            modelGpuLayers: totalLayers,
-            flashAttention: true,
-          });
-        return { contextSize, gpuVram };
-      })
-  );
-  const options = sizes
+  const options = model.sizes
+    .filter(({ contextSize }) => contextSize <= trainContextSize)
     .filter(
-      ({ gpuVram }, i) =>
-        i === 0 || gpuVram <= vramTotalBytes * SERVER_CONTEXT_SHARE
+      // The estimate assumes a 16-bit cache. A file with a fixed placement
+      // may use an 8-bit one, and its preferred size was measured to fit:
+      // a 3B model was held to 8k where 32k fits 8 GB (2026-12-29)
+      ({ contextSize, gpuVram }, i) =>
+        i === 0 ||
+        gpuVram <= vramTotalBytes * SERVER_CONTEXT_SHARE ||
+        (allLayersOnGpu && contextSize === preferred)
     )
     .map(({ contextSize, gpuVram }) => ({
       contextSize,
       gpuLayers: totalLayers,
       memory: serverMemoryNeed({
-        modelBytes: insights.modelSize,
+        modelBytes: model.modelSize,
         vramTotalBytes,
         contextVramBytes: gpuVram,
         allLayersOnGpu,

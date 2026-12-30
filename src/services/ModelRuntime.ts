@@ -21,11 +21,7 @@ import type {
   GenerationStats,
   ModelConfig,
 } from "./chatTypes.js";
-import {
-  getHardwareInfo,
-  getLlamaBindings,
-  setModelsDir,
-} from "./localModels.js";
+import { getHardwareInfo, getGpuMemory, setModelsDir } from "./localModels.js";
 import type { LlamaServerProvider } from "./LlamaServerProvider.js";
 import type { RequestStatus, RescueAction } from "./llamaServer/rescue.js";
 import type { SavedCapsule, SavedMessage } from "./taskCapsule.js";
@@ -86,9 +82,9 @@ export class ModelRuntime {
     this.engine = null;
   }
 
-  /** Loads the llama.cpp bindings used for VRAM and GGUF reading */
+  /** Asks for the GPU's size, which every load needs */
   async initialize(): Promise<void> {
-    await getLlamaBindings();
+    await getGpuMemory();
   }
 
   getHardwareInfo() {
