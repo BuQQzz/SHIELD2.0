@@ -41,10 +41,19 @@ export class ModelFileManager {
    * the folder for the whole library.
    */
   async listInstalledModels(): Promise<string[]> {
+    return Object.keys(await this.listInstalledFiles());
+  }
+
+  /** The catalog names of the files on disk, for each installed model's id */
+  async listInstalledFiles(): Promise<Record<string, string[]>> {
     const paths = await this.scan();
-    return MODEL_CATALOG.filter(
-      (model) => findInstalledFiles(model, paths).length > 0
-    ).map((model) => model.id);
+    const byModel: Record<string, string[]> = {};
+    for (const model of MODEL_CATALOG) {
+      const installed = findInstalledFiles(model, paths);
+      if (installed.length === 0) continue;
+      byModel[model.id] = installed.map(({ file }) => file.name);
+    }
+    return byModel;
   }
 
   /**

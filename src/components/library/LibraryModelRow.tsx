@@ -15,6 +15,8 @@ import { teamLabel } from "@/agents/teamFit";
 import { RamNotice } from "./RamNotice";
 import { trashName } from "@/utils/platform";
 import { GpuMeter } from "./GpuMeter";
+import { BetterFileOffer } from "./BetterFileOffer";
+import type { BetterFile } from "@/config/betterFile";
 
 /** What is known about the model leading an agent team (see teamFit.ts) */
 function TeamFitLabel({ model }: { model: ModelMetadata }) {
@@ -46,6 +48,8 @@ interface LibraryModelRowProps {
   hardware: HardwareInfo | null;
   isRecommended: boolean;
   isInstalled: boolean;
+  /** The file made for this GPU, when only another one is installed */
+  better?: BetterFile;
   /** The model the app has selected */
   isCurrent: boolean;
   /** Selected and loaded */
@@ -72,6 +76,7 @@ export function LibraryModelRow({
   hardware,
   isRecommended,
   isInstalled,
+  better,
   isCurrent,
   isLoaded,
   isModelLoading,
@@ -89,7 +94,8 @@ export function LibraryModelRow({
   const loadingThis = isCurrent && isModelLoading;
 
   let action: React.ReactNode;
-  if (downloading) {
+  // A better file downloads beside the installed one, which stays usable
+  if (downloading && !isInstalled) {
     action = (
       <button
         onClick={onCancel}
@@ -128,7 +134,7 @@ export function LibraryModelRow({
         )}
         <button
           onClick={onDelete}
-          disabled={isCurrent}
+          disabled={isCurrent || downloading}
           title={
             isCurrent
               ? "Switch to another model before removing this one"
@@ -207,6 +213,14 @@ export function LibraryModelRow({
               <span className="font-instrument">{model.releaseDate}</span>
             )}
           </div>
+          {better && runnable && (
+            <BetterFileOffer
+              better={better}
+              downloading={downloading}
+              onDownload={onDownload}
+              onCancel={onCancel}
+            />
+          )}
           {installed && runnable && (
             <RamNotice
               modelId={model.id}

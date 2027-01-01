@@ -14,21 +14,28 @@ export function useModelDownload(options: UseModelDownloadOptions = {}) {
   const [installedModels, setInstalledModels] = useState<Set<string>>(
     new Set()
   );
+  const [installedFiles, setInstalledFiles] = useState<
+    Record<string, string[]>
+  >({});
   const cleanupRef = useRef<(() => void) | null>(null);
 
   // Use ref to avoid recreating listener when options change
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
+  const loadInstalled = useCallback(async () => {
+    const result = await window.electronAPI.modelDownload.listInstalled();
+    if (!result.success || !result.models) return;
+    setInstalledModels(new Set(result.models));
+    setInstalledFiles(result.files ?? {});
+  }, []);
+
   // Initialize: Load installed models and setup progress listener
   useEffect(() => {
     const init = async () => {
       try {
         // Load installed models
-        const result = await window.electronAPI.modelDownload.listInstalled();
-        if (result.success && result.models) {
-          setInstalledModels(new Set(result.models));
-        }
+        await loadInstalled();
 
         // Check for any active downloads and restore their progress
         // This ensures progress is shown even after navigating away and back
@@ -75,6 +82,11 @@ export function useModelDownload(options: UseModelDownloadOptions = {}) {
             );
             return next;
           });
+
+          // The page may have been opened after the download started
+          loadInstalled().catch((error) =>
+            console.error("Failed to refresh installed models:", error)
+          );
 
           // Update active downloads with completed status
           setActiveDownloads((prev) => {
@@ -128,18 +140,12 @@ export function useModelDownload(options: UseModelDownloadOptions = {}) {
     return () => {
       cleanupRef.current?.();
     };
-  }, []); // Empty deps - only setup once on mount
+  }, [loadInstalled]); // Never changes - only setup once on mount
 
   // Start download
   const startDownload = useCallback(
     async (model: ModelMetadata) => {
       try {
-        // Check if already installed
-        if (installedModels.has(model.id)) {
-          console.warn(`Model ${model.displayName} is already installed`);
-          return;
-        }
-
         // Check if already downloading
         const currentProgress = activeDownloads.get(model.id);
         if (currentProgress?.status === "downloading") {
@@ -177,12 +183,7 @@ export function useModelDownload(options: UseModelDownloadOptions = {}) {
           `[useModelDownload] Download IPC returned success for ${model.id}`
         );
 
-        // Mark as installed
-        setInstalledModels((prev) => {
-          const next = new Set(prev);
-          next.add(model.id);
-          return next;
-        });
+        await loadInstalled();
 
         // Update to completed status
         setActiveDownloads((prev) => {
@@ -229,7 +230,7 @@ export function useModelDownload(options: UseModelDownloadOptions = {}) {
         optionsRef.current.onError?.(model.id, errorMessage);
       }
     },
-    [installedModels, activeDownloads]
+    [activeDownloads, loadInstalled]
   );
 
   // Cancel download
@@ -252,6 +253,7 @@ export function useModelDownload(options: UseModelDownloadOptions = {}) {
           next.delete(model.id);
           return next;
         });
+        setInstalledFiles(({ [model.id]: _removed, ...rest }) => rest);
       }
       return result;
     } catch (error) {
@@ -288,6 +290,7 @@ export function useModelDownload(options: UseModelDownloadOptions = {}) {
   return {
     activeDownloads,
     installedModels,
+    installedFiles,
     startDownload,
     cancelDownload,
     deleteModel,
