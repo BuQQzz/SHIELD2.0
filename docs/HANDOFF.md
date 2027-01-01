@@ -8,6 +8,23 @@
 
 Read this first: the updates below, newest first, then [SHIELD_AGENT_ARCHITECTURE.md](./SHIELD_AGENT_ARCHITECTURE.md) (§21 agent teams, §17 decision log, §13 priorities, §20 evidence) and [testing/AGENT_BENCHMARK.md](./testing/AGENT_BENCHMARK.md). Updates from 2026-10-24 and earlier (the hang hunt, team fixes, the Linux port, agent teams v1, and the September work: Code view, terminal, memory, Gemma, model library) are in [archive/HANDOFF_HISTORY.md](./archive/HANDOFF_HISTORY.md); sections below that name them ("Update — 2026-10-23 → 24" and earlier) mean that file.
 
+## To do on the RTX 4070 PC (Windows): check `feat/bonsai-mtp` (written 2027-01-01)
+
+The branch was built and tested on Linux with an RTX 2070 SUPER (8 GB). None of it has run on Windows or on the 4070. What it changes and the 8 GB numbers are under "Model profiles" below.
+
+**Set up:** check out the branch, `npm ci`, `npm run ci`. Use the managed runtime (`prism-b12128`, Settings › Runtime) with `SHIELD_LLAMA_SERVER` unset, and the `-mtp` file. Set `SHIELD_SERVER_LOG` to a file to keep the server's log.
+
+1. **Nothing changed at 12 GB.** Load Bonsai 2.5 27B. The console line `[LlamaServer] Starting` should show `--ctx-size 65536 --ubatch-size 1024 --spec-type draft-mtp --spec-draft-n-max 3`, and no `--spec-draft-type-k`. Compare with the numbers of 2026-12-14: 65 tok/s, 11.0 GB loaded, peak 11.1 GB. Run three short Code tasks.
+2. **A full GPU, the biggest doubt.** On Linux a load that does not fit fails, and SHIELD starts again without the draft head. The Windows driver may use shared system memory instead, so the load succeeds and runs many times slower. Hold 2-3 GB with another program, then load the model. Expected: `No room on the GPU for the draft head, starting without it`, or the message about free graphics memory. If it loads and crawls instead (watch Shared GPU memory in Task Manager), the fallback does not work on Windows. Then SHIELD should compare free GPU memory with what the model needs before it starts the draft head. This matters most for 8 GB Windows PCs, where MTP leaves only ~150 MB free.
+3. **Crash recovery.** In the middle of a reply: `Stop-Process -Name llama-server -Force`. SHIELD should restart the server and send the message again by itself (`[SHIELD] llama-server ended during a reply` in the server log).
+4. **Nothing left behind.** Quit SHIELD during a reply; no `llama-server` may stay in Task Manager.
+5. **The GPU sizing helper** (`src/services/gpuMemory.ts`) runs Electron as plain Node. Check that the Library shows the GPU's 12 GB and the context sizes, that no console window flashes up, and that it also works in the installed build (`npm run build:win`), not only in dev.
+6. **The page check.** In Code, ask for a small web page. The result of `write_file` should say that SHIELD opened the page.
+
+**Then an experiment: two drafted tokens instead of three.** Each drafted token reserves GPU memory, so two might leave room for a window above 64K. In `profiles/models.json`, set `draftMax` to 2 in the 12 GB tier of the `-mtp` file. Measure speed, draft acceptance and peak memory at 64K against three, with the same tasks; then try 80K and 96K. Keep it only if every task still passes: reliability comes before speed. If it stays, raise `catalogVersion` and put the numbers in `notes`. Leave the main cache at `q8_0`: with 4 bits, the 8 GB card's code task fell from 6 of 6 to 2 of 4.
+
+Write the results here in place of this list.
+
 ## Update — 2026-12-13 → 14: Code mode on the phone (start here for phone work)
 
 Run SHIELD Code on the PC from the phone: start sessions in project folders, continue them, approve and stop, from anywhere on Tailscale. Plan file: Phase 5 in the tracker doc. Team stays on the desktop for now.
