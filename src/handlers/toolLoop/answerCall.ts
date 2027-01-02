@@ -22,6 +22,7 @@ import {
   sameErrorNote,
 } from "./repeatChecks";
 import { FILE_EDIT_TOOLS, callSignature, callTarget } from "./callSignature";
+import { notePageCall } from "./pageCheck";
 import { runToolCall } from "./runToolCall";
 import type { MCPMessageHandlerProps } from "./toolLoopProps";
 
@@ -80,13 +81,14 @@ export async function answerCall(
     if (count >= MAX_REPEATS) state.stuckOn = toolCall;
   } else {
     result = await (started.get(toolCall) ??
-      runToolCall(toolCall, onToolCallDetected, readFile));
+      runToolCall(toolCall, onToolCallDetected, readFile, state.pages.checked));
     const args = (toolCall.arguments ?? {}) as Record<string, unknown>;
     const madeProgress =
       result.success &&
       !(toolCall.tool === "edit_file" && result.changed === false);
     const changedFile = changedCodeFile(toolCall.tool, args, madeProgress);
     if (changedFile) state.notRun.add(changedFile);
+    notePageCall(state.pages, toolCall, madeProgress);
     if (
       toolCall.tool === RUN_COMMAND_TOOL_NAME &&
       typeof args.command === "string" &&

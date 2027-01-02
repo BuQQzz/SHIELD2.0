@@ -31,6 +31,7 @@ import type {
 } from "../chatTypes.js";
 import { asWire, withRequestThinking } from "./requestThinking.js";
 import type { Flight } from "./chatAttempt.js";
+import { hasEnded } from "./serverExit.js";
 import type { LlamaServerProvider } from "../LlamaServerProvider.js";
 
 export interface ServerLoadOptions {
@@ -140,6 +141,11 @@ export abstract class SessionState {
   protected abortController: AbortController | null = null;
   protected lastStats: GenerationStats | null = null;
   protected logTail: string[] = [];
+  /**
+   * The server said it ran out of GPU memory; a crash report can be longer
+   * than the log kept above
+   */
+  protected gpuFull = false;
   protected pidFile: string | undefined;
   /** Set on a session forked from a running server; it never owns the process */
   protected parent: LlamaServerProvider | null = null;
@@ -166,7 +172,7 @@ export abstract class SessionState {
   isRunning(): boolean {
     if (this.parent) return this.parent.isRunning();
     if (this.remote) return true;
-    return this.process !== null && this.process.exitCode === null;
+    return this.process !== null && !hasEnded(this.process);
   }
 
   /**

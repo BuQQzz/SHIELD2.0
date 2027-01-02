@@ -75,13 +75,22 @@ describe("resolveServerProfile", () => {
     const plainAt12 = resolveServerProfile(model, plain!, { vramGB: 16 });
     expect(plainAt12.contextSize).toBe(65536);
     expect(plainAt12.speculative).toBeUndefined();
-    // The -mtp file on 8 GB (installed by hand) stays at the 8 GB settings
+    // On 8 GB the -mtp file drafts one token, with smaller buffers
     const mtpAt8 = resolveServerProfile(model, mtp!, { vramGB: 8 });
     expect(mtpAt8.contextSize).toBe(32768);
-    expect(mtpAt8.speculative).toBeUndefined();
-    // Downloads pick the -mtp file only from 12 GB
+    expect(mtpAt8.placement?.ubatchSize).toBe(128);
+    expect(mtpAt8.speculative).toEqual({
+      type: "draft-mtp",
+      draftMin: 0,
+      draftMax: 1,
+      pMin: 0,
+      draftCacheType: "q4_0",
+      alsoFromText: true,
+    });
+    // Downloads pick the -mtp file from 8 GB
     expect(pickModelFile(model.files, 12)?.name).toBe(mtp!.name);
-    expect(pickModelFile(model.files, 8)?.name).toBe(plain!.name);
+    expect(pickModelFile(model.files, 8)?.name).toBe(mtp!.name);
+    expect(pickModelFile(model.files, 6)?.name).toBe(plain!.name);
   });
 
   it("applies the most specific setting: file tier, file, variant tier, variant", () => {

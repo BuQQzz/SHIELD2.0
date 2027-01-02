@@ -2,57 +2,11 @@
 
 import { resultPayload, type ToolCallRequest } from "../mcpToolHandler";
 import type { MCPToolResult } from "@/types/electron";
-import { CODE_FILE, outline } from "../../utils/codeOutline";
+import { CODE_FILE, outline, PAGE_FILE } from "../../utils/codeOutline";
 import type { MCPMessageHandlerProps } from "./toolLoopProps";
 
+import { withPageCheck } from "./pageCheck";
 import { withAppendHint, withEditFeedback, withQuoteHint } from "./resultHints";
-
-const PAGE_TOOLS = ["write_file", "edit_file", "append_file"];
-
-/**
- * After a change to an .html file, what the page reports as it loads in a
- * hidden window (electron/services/pageCheck.ts). A syntax check passed a
- * page that threw on load in g21 step 1, and the model could not see it
- * from the terminal (2026-11-11).
- */
-export async function withPageCheck(
-  toolCall: ToolCallRequest,
-  result: MCPToolResult,
-  checkPage:
-    | ((file: string) => Promise<{ errors: string[]; blocked: string[] }>)
-    | undefined = typeof window !== "undefined"
-    ? window.conversations?.checkPage
-    : undefined
-): Promise<MCPToolResult> {
-  const { path } = toolCall.arguments;
-  if (
-    !checkPage ||
-    !result.success ||
-    !PAGE_TOOLS.includes(toolCall.tool) ||
-    typeof path !== "string" ||
-    !/\.html?$/i.test(path) ||
-    !/^([/\\]|[A-Za-z]:)/.test(path)
-  ) {
-    return result;
-  }
-  const found = await checkPage(path).catch(() => null);
-  if (!found) return result;
-  const name = path.split(/[\\/]/).pop();
-  const lines = [
-    found.errors.length > 0
-      ? `SHIELD opened ${name} in a hidden browser window (fresh storage, no network) and the page reported:\n${found.errors.map((e) => `- ${e}`).join("\n")}\nFix these before you tell the user it works.`
-      : `SHIELD opened ${name} in a hidden browser window (fresh storage, no network): it loaded with no errors. Clicks and typing were not tried.`,
-  ];
-  if (found.blocked.length > 0) {
-    lines.push(
-      `It tried to reach addresses outside the computer, which this check blocks, so an error above may come from that rather than your code:\n${found.blocked.map((u) => `- ${u}`).join("\n")}`
-    );
-  }
-  return {
-    ...result,
-    data: `${resultPayload(result.data)}\n\n${lines.join("\n")}`,
-  };
-}
 
 /** A read of more lines than this, of a code file, is shown in part */
 export const READ_LINES_MAX = 300;
@@ -68,7 +22,9 @@ const MAX_OUTLINE = 80;
  * Bonsai 2 read a 1,069-line spend.py 11 times in one turn, in chunks of up
  * to 760 lines; clearing removed each and it read again "to see the full
  * picture", and the step ran out of time. In g7, finding its way by grep -n
- * and short ranges, each look took 4-8 s (2026-11-09).
+ * and short ranges, each look took 4-8 s (2026-11-09). Web pages too: Bonsai
+ * 2.5 MTP read its 759-line index.html whole up to 6 times in a request, ~60%
+ * of the time went into reading (website test, 2026-12-30).
  */
 async function withReadOutline(
   toolCall: ToolCallRequest,
@@ -81,7 +37,7 @@ async function withReadOutline(
     !result.success ||
     !readFile ||
     typeof path !== "string" ||
-    !CODE_FILE.test(path)
+    !(CODE_FILE.test(path) || PAGE_FILE.test(path))
   ) {
     return result;
   }
@@ -101,7 +57,7 @@ async function withReadOutline(
     ? askedFirst + shownLines.length - keep.length
     : askedFirst;
   const keptLast = keptFirst + keep.length - 1;
-  const definitions = outline(file);
+  const definitions = outline(file, 1, PAGE_FILE.test(path));
   const listed = definitions
     .slice(0, MAX_OUTLINE)
     .map((d) => `${d.line}: ${d.text}`)
@@ -140,7 +96,8 @@ To see another part, read that range with a command: sed -n 'START,ENDp' ${path}
 export async function runToolCall(
   toolCall: ToolCallRequest,
   onToolCallDetected: MCPMessageHandlerProps["onToolCallDetected"],
-  readFile?: MCPMessageHandlerProps["readFile"]
+  readFile?: MCPMessageHandlerProps["readFile"],
+  checkedPages?: Set<string>
 ): Promise<MCPToolResult> {
   try {
     console.log(
@@ -175,7 +132,9 @@ export async function runToolCall(
           readFile
         ),
         readFile
-      )
+      ),
+      undefined,
+      checkedPages
     );
   } catch (error) {
     console.error("[MCP] Error processing tool call:", error);

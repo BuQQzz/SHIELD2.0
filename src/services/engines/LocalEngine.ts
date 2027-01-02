@@ -20,8 +20,8 @@ import {
 } from "../memoryCheck.js";
 import type { ModelConfig } from "../chatTypes.js";
 import {
+  getGpuMemory,
   getHardwareInfo,
-  getLlamaBindings,
   nominalGB,
   resolveModelFile,
   resolveModelPath,
@@ -165,15 +165,13 @@ export class LocalEngine {
     const modelPath = installed.path;
     let plan = this.plans.get(modelPath);
     if (!plan) {
-      plan = getLlamaBindings().then(async (llama) => {
-        const { total } = await llama.getVramState();
+      plan = getGpuMemory().then(async (total) => {
         const profile = resolveServerProfile(model, installed.file, {
-          vramGB: llama.gpu === false ? null : nominalGB(total),
+          vramGB: total === null ? null : nominalGB(total),
         });
         const contextPlan = await planServerContext(
           modelPath,
-          llama,
-          total,
+          total ?? 0,
           profile.contextSize,
           profile.placement?.allLayersOnGpu === true
         );

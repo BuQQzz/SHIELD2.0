@@ -104,6 +104,14 @@ export const MUST_COMPACT_AT = 0.7;
 
 /** Least a clearing between COMPACT_AT and MUST_COMPACT_AT must free */
 export const MIN_CLEAR_SHARE = 0.05;
+/**
+ * The same for a local model, where the re-read is the user's own waiting
+ * time. With 5% nearly every clearing ran at ~20K of 32K tokens, though the
+ * request still fit up to 0.7, and freed 3-5K for 11-15K read again (35-45 s
+ * on an 8 GB card): over half of all reading time in most of Bonsai 2.5
+ * MTP's website runs came right after a clearing (17 runs, 2026-12-30).
+ */
+export const LOCAL_MIN_CLEAR_SHARE = 0.2;
 
 /**
  * The share of the window past which making room is required: the most
@@ -121,19 +129,20 @@ export function mustCompactAt(
 
 /**
  * Whether a clearing that frees `freedChars` is worth its re-read: always
- * past `mustAt`, and below it only when it frees MIN_CLEAR_SHARE.
+ * past `mustAt`, and below it only when it frees `minShare` of the window.
  */
 export function clearingWorthIt(
   lastContextTokens: number,
   nextMessageChars: number,
   contextSize: number,
   mustAt: number,
-  freedChars: number
+  freedChars: number,
+  minShare = MIN_CLEAR_SHARE
 ): boolean {
   if (shouldCompact(lastContextTokens, nextMessageChars, contextSize, mustAt)) {
     return true;
   }
-  return freedChars / 3 >= contextSize * MIN_CLEAR_SHARE;
+  return freedChars / 3 >= contextSize * minShare;
 }
 
 /**

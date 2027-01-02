@@ -41,6 +41,20 @@ describe("speculative decoding arguments", () => {
       "0.5",
     ]);
   });
+
+  it("saves GPU memory and drafts from the text too when the profile says so", () => {
+    const args = speculativeArgs({
+      type: "draft-mtp",
+      draftMax: 1,
+      draftCacheType: "q4_0",
+      alsoFromText: true,
+    });
+    const at = (flag: string) => args[args.indexOf(flag) + 1];
+    expect(at("--spec-type")).toBe("draft-mtp,ngram-mod");
+    expect(at("--spec-draft-n-max")).toBe("1");
+    expect(at("--spec-draft-type-k")).toBe("q4_0");
+    expect(at("--spec-draft-type-v")).toBe("q4_0");
+  });
 });
 
 describe("resolveSpeculative", () => {

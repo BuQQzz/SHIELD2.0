@@ -137,6 +137,13 @@ export type SpeculativeDecoding =
       draftMax?: number;
       /** Least draft probability kept (`--spec-draft-p-min`, default 0) */
       pMin?: number;
+      /**
+       * The draft head's own cache in 4 bits, for a small GPU: a wrong draft
+       * costs a little time, never a wrong token
+       */
+      draftCacheType?: "q4_0";
+      /** Draft from text already in the context too, as ngram-mod does */
+      alsoFromText?: true;
     };
 
 /**

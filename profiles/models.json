@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": 2,
+  "catalogVersion": 3,
   "defaultModelId": "bonsai-2.5-27b",
   "notes": [
     "defaultModelId: Bonsai 2.5 27B fits an 8 GB GPU whole like Bonsai 2 27B, the default before it, and did better side by side: 10 of 10 Code runs where Bonsai 2 timed out twice on the long task (2026-11-25). Bonsai 2 27B had replaced Qwen3-Coder-30B, whose experts spill into system RAM."
@@ -251,7 +251,7 @@
           "id": "bonsai-2.5-27b",
           "name": "Ternary-Bonsai-2.5-27B",
           "displayName": "Bonsai 2.5 27B",
-          "description": "Bonsai 2 27B retrained for agent work: steadier on long, many-step coding tasks, in the same 6 GB. Runs fully on an 8 GB GPU with a 32k context window, about 40 tok/s on an RTX 2070 SUPER.",
+          "description": "Bonsai 2 27B retrained for agent work: steadier on long, many-step coding tasks, in the same 6 GB. Runs fully on an 8 GB GPU with a 32k context window, about 49 tok/s on an RTX 2070 SUPER with its draft head (MTP).",
           "contextSize": 32768,
           "serverPlacement": {
             "allLayersOnGpu": true,
@@ -276,9 +276,31 @@
               "name": "Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf",
               "hfRepo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
               "sizeBytes": 6232818944,
-              "minVRAM": 12,
+              "minVRAM": 8,
               "reasoningBudget": 2560,
               "tiers": [
+                {
+                  "minVramGB": 8,
+                  "serverPlacement": {
+                    "allLayersOnGpu": true,
+                    "ubatchSize": 128,
+                    "kvCacheType": "q8_0",
+                    "cudaGraphs": false
+                  },
+                  "speculative": {
+                    "type": "draft-mtp",
+                    "draftMin": 0,
+                    "draftMax": 1,
+                    "pMin": 0,
+                    "draftCacheType": "q4_0",
+                    "alsoFromText": true
+                  },
+                  "notes": [
+                    "speculative: RTX 2070 SUPER (8 GB), 32k, prism-b12128 (2026-12-30): ~49 tok/s against ~34 without the head, 7.6 of 8 GB used. Each drafted token reserves ~150 MB: three fit only with a 4-bit main cache, and the code task then went from 6 of 6 to 2 of 4. draftCacheType is the draft head's own cache; the main one stays in 8 bits.",
+                    "serverPlacement: 128-token batches leave 150 MB of the card free against 89 MB at 256, for 2.5% slower reading (2026-12-30). 32k is the most that works: 36k ran out of memory on the first reply, 40k did not load.",
+                    "With no room for the head (another program on the GPU), the load goes ahead without it, at ~35 tok/s."
+                  ]
+                },
                 {
                   "minVramGB": 12,
                   "speculative": {
@@ -292,7 +314,7 @@
               "notes": [
                 "The same weights as PTQ1_0 with PrismML's multi-token-prediction head (+240 MB). PrismML's RTX 4090 preset on prism-b12128: --spec-type draft-mtp with 0-3 drafted tokens (presets/llama.cpp/mtp-cuda.json).",
                 "speculative: RTX 4070, 64k, same three Code tasks (2026-12-14): decode 65 tok/s with draft-mtp (69% of drafted tokens accepted) against 36 tok/s with no drafting, 1.8x; prompt reading 865 against 972 tok/s; the MTP draft context costs ~1.2 GB at 64k.",
-                "Only for 12 GB and up: the 8 GB placement has no room for the head. On a build without draft-mtp the load falls back to ngram-mod.",
+                "From 8 GB: below that the plain file is picked. On a build without draft-mtp the load falls back to ngram-mod.",
                 "reasoningBudget: as the PTQ1_0 file."
               ]
             },

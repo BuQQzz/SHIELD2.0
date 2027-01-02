@@ -1,39 +1,22 @@
-/** Starting, stopping and restarting the server: a layer of LlamaServerProvider */
+/** Loading, stopping and restarting the server: a layer of LlamaServerProvider */
 
-import { spawn, type ChildProcess } from "child_process";
 import fs from "fs";
-import net from "net";
-import {
-  buildServerArgs,
-  serverEnv,
-  defaultThreads,
-  findLlamaServer,
-  readServerHelp,
-  resolveSpeculative,
-} from "./launch.js";
+import { findLlamaServer } from "./launch.js";
 import type { RemoteEndpoint } from "../remote/remoteEndpoint.js";
 import type { RequestStatus, RescueAction } from "./rescue.js";
-import { LOG_TAIL_LINES, STARTUP_TIMEOUT_MS, testWindow } from "./limits.js";
+import { testWindow } from "./limits.js";
 import { appendServerLog } from "./diagnostics.js";
-import { SessionState, type ServerLoadOptions } from "./sessionState.js";
+import type { ServerLoadOptions } from "./sessionState.js";
+import { ServerLaunch } from "./serverLaunch.js";
+import {
+  endProcess,
+  hasEnded,
+  OutOfGpuMemory,
+  ServerEndedEarly,
+  waitForEnd,
+} from "./serverExit.js";
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() =>
-        typeof address === "object" && address
-          ? resolve(address.port)
-          : reject(new Error("No free port"))
-      );
-    });
-  });
-}
-
-export abstract class ServerProcess extends SessionState {
+export abstract class ServerProcess extends ServerLaunch {
   /**
    * Start the server for a model; resolves once it answers /health.
    * Stops any server this provider already runs.
@@ -89,99 +72,42 @@ export abstract class ServerProcess extends SessionState {
     );
   }
 
+  /**
+   * Whether the local server ended by itself. `waitMs`: a broken connection
+   * can be noticed a moment before the end of the process. At 36K with its
+   * draft head, Bonsai 2.5 loaded and ran out of GPU memory on its first
+   * reply (2026-12-30).
+   */
+  protected async serverDied(waitMs = 0): Promise<boolean> {
+    const child = this.owner().process;
+    if (!child || this.endpoint) return false;
+    return waitMs === 0 ? hasEnded(child) : waitForEnd(child, waitMs);
+  }
+
   /** Spawn the server and wait until it answers; the chat is left as it is */
   protected async start(
     binary: string,
     options: ServerLoadOptions
   ): Promise<void> {
-    const port = await freePort();
-    // Only a build that lists an option gets it (readServerHelp)
-    const { speculative, note } = resolveSpeculative(
-      options.speculative,
-      options.speculative?.type === "draft-mtp"
-        ? await readServerHelp(binary)
-        : null
-    );
-    if (note) console.warn(`[LlamaServer] ${note}`);
-    const args = buildServerArgs({
-      modelPath: options.modelPath,
-      contextSize: options.contextSize,
-      port,
-      threads: defaultThreads(),
-      speculative,
-      placement: options.placement,
-      reasoningBudget: options.reasoningBudget,
-      minP: options.minP,
-    });
-    console.log(`[LlamaServer] Starting ${binary} ${args.join(" ")}`);
-
-    this.logTail = [];
-    // Never `detached`: on Windows libuv puts attached children in a job
-    // object that kills them when SHIELD's main process dies, even from a
-    // crash or Task Manager (verified 2026-09-24). That is what keeps a
-    // hard-killed SHIELD from leaving ~22 GB committed to an orphaned server.
-    const child = spawn(binary, args, {
-      windowsHide: true,
-      env: serverEnv(options.placement),
-    });
-    this.process = child;
-    this.baseUrl = `http://127.0.0.1:${port}`;
-    this.pidFile = options.pidFile;
-    if (this.pidFile && child.pid) {
-      fs.writeFileSync(this.pidFile, String(child.pid));
-    }
-
-    const record = (data: Buffer) => {
-      for (const line of data.toString().split(/\r?\n/)) {
-        if (!line.trim()) continue;
-        appendServerLog(line);
-        this.logTail.push(line);
-        if (this.logTail.length > LOG_TAIL_LINES) this.logTail.shift();
-      }
-    };
-    child.stdout?.on("data", record);
-    child.stderr?.on("data", record);
-
     try {
-      await this.waitUntilReady(child);
+      await this.launch(binary, options);
     } catch (error) {
-      await this.stop();
-      throw error;
-    }
-
-    const props = (await this.get("/props")) as {
-      default_generation_settings?: { n_ctx?: number };
-    };
-    this.contextSize =
-      props.default_generation_settings?.n_ctx ?? options.contextSize;
-    const models = (await this.get("/v1/models")) as {
-      data?: { meta?: { n_ctx_train?: number } }[];
-    };
-    this.trainContextSize =
-      models.data?.[0]?.meta?.n_ctx_train ?? this.contextSize;
-    console.log(
-      `[LlamaServer] Ready on port ${port}, context ${this.contextSize}`
-    );
-  }
-
-  protected async waitUntilReady(child: ChildProcess): Promise<void> {
-    const started = Date.now();
-    while (Date.now() - started < STARTUP_TIMEOUT_MS) {
-      if (child.exitCode !== null) {
-        throw new Error(
-          `llama-server exited during startup (code ${child.exitCode}):\n` +
-            this.logTail.slice(-8).join("\n")
-        );
+      if (
+        !(error instanceof ServerEndedEarly) ||
+        options.speculative?.type !== "draft-mtp"
+      ) {
+        throw error;
       }
-      try {
-        const response = await fetch(`${this.baseUrl}/health`);
-        if (response.ok) return;
-      } catch {
-        // Not listening yet
-      }
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      // Another program may hold the little room the draft head needs: the
+      // model runs without it
+      console.warn(
+        `[LlamaServer] ${error instanceof OutOfGpuMemory ? "No room on the GPU for the draft head" : "Did not start with the draft head"}, starting without it`
+      );
+      await this.launch(binary, {
+        ...options,
+        speculative: { type: "ngram-mod" },
+      });
     }
-    throw new Error("llama-server did not become ready in time");
   }
 
   /** Stop the server and free its VRAM and RAM */
@@ -192,24 +118,23 @@ export abstract class ServerProcess extends SessionState {
     const child = this.process;
     this.process = null;
     this.contextSize = 0;
-    if (!child || child.exitCode !== null) return;
+    if (!child || hasEnded(child)) return;
 
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 5000);
-      child.once("exit", () => {
-        clearTimeout(timer);
-        resolve();
-      });
-      child.kill();
-    });
+    await endProcess(child);
     if (this.pidFile) fs.rmSync(this.pidFile, { force: true });
     console.log("[LlamaServer] Stopped");
   }
 
-  /** Synchronous last resort for process exit, when awaiting is impossible */
+  /**
+   * Synchronous last resort for process exit, when awaiting is impossible:
+   * quitting the app comes here, not to stop(). SIGKILL, as a frozen server
+   * ignored SIGTERM and stayed on the GPU (2026-12-29); it has nothing to save
+   */
   killNow(): void {
     if (this.parent) return;
-    if (this.process && this.process.exitCode === null) this.process.kill();
+    if (this.process && !hasEnded(this.process)) {
+      this.process.kill("SIGKILL");
+    }
     if (this.pidFile) fs.rmSync(this.pidFile, { force: true });
   }
 
@@ -223,27 +148,25 @@ export abstract class ServerProcess extends SessionState {
     // A hosted model has no process to restart: the message is sent again
     if (this.remote) return;
     if (this.restarting) return this.restarting;
-    const options = this.loadOptions;
     const binary = findLlamaServer();
-    if (!options || !binary) {
+    if (!this.loadOptions || !binary) {
       throw new Error("No model loaded. Call loadModel() first");
     }
+    if (this.gpuFull && this.loadOptions.speculative?.type === "draft-mtp") {
+      // It fitted, then ran out while answering: without the draft head
+      // there is room to spare, and it stays off until the model is loaded
+      this.loadOptions = {
+        ...this.loadOptions,
+        speculative: { type: "ngram-mod" },
+      };
+    }
+    const options = this.loadOptions;
     this.restarting = (async () => {
       console.log("[LlamaServer] Restarting the server");
       appendServerLog("[SHIELD] restarting llama-server");
       const child = this.process;
       this.process = null;
-      if (child && child.exitCode === null) {
-        await new Promise<void>((resolve) => {
-          // A frozen decode loop may never act on SIGTERM
-          const force = setTimeout(() => child.kill("SIGKILL"), 3000);
-          child.once("exit", () => {
-            clearTimeout(force);
-            resolve();
-          });
-          child.kill();
-        });
-      }
+      if (child) await endProcess(child);
       await this.start(binary, options);
     })().finally(() => {
       this.restarting = null;
@@ -278,25 +201,5 @@ export abstract class ServerProcess extends SessionState {
       idleMs: now - flight.lastProgressAt,
       ...(flight.session.endpoint ? { hosted: true } : {}),
     };
-  }
-
-  protected async get(route: string): Promise<unknown> {
-    const response = await fetch(`${this.baseUrl}${route}`);
-    if (!response.ok) throw new Error(`${route}: HTTP ${response.status}`);
-    return response.json();
-  }
-
-  protected async post(route: string, body: unknown): Promise<unknown> {
-    const response = await fetch(`${this.baseUrl}${route}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) {
-      throw new Error(
-        `${route}: HTTP ${response.status} ${await response.text()}`
-      );
-    }
-    return response.json();
   }
 }

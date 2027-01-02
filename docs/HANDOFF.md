@@ -8,6 +8,23 @@
 
 Read this first: the updates below, newest first, then [SHIELD_AGENT_ARCHITECTURE.md](./SHIELD_AGENT_ARCHITECTURE.md) (§21 agent teams, §17 decision log, §13 priorities, §20 evidence) and [testing/AGENT_BENCHMARK.md](./testing/AGENT_BENCHMARK.md). Updates from 2026-10-24 and earlier (the hang hunt, team fixes, the Linux port, agent teams v1, and the September work: Code view, terminal, memory, Gemma, model library) are in [archive/HANDOFF_HISTORY.md](./archive/HANDOFF_HISTORY.md); sections below that name them ("Update — 2026-10-23 → 24" and earlier) mean that file.
 
+## To do on the RTX 4070 PC (Windows): check `feat/bonsai-mtp` (written 2027-01-01)
+
+The branch was built and tested on Linux with an RTX 2070 SUPER (8 GB). None of it has run on Windows or on the 4070. What it changes and the 8 GB numbers are under "Model profiles" below.
+
+**Set up:** check out the branch, `npm ci`, `npm run ci`. Use the managed runtime (`prism-b12128`, Settings › Runtime) with `SHIELD_LLAMA_SERVER` unset, and the `-mtp` file. Set `SHIELD_SERVER_LOG` to a file to keep the server's log.
+
+1. **Nothing changed at 12 GB.** Load Bonsai 2.5 27B. The console line `[LlamaServer] Starting` should show `--ctx-size 65536 --ubatch-size 1024 --spec-type draft-mtp --spec-draft-n-max 3`, and no `--spec-draft-type-k`. Compare with the numbers of 2026-12-14: 65 tok/s, 11.0 GB loaded, peak 11.1 GB. Run three short Code tasks.
+2. **A full GPU, the biggest doubt.** On Linux a load that does not fit fails, and SHIELD starts again without the draft head. The Windows driver may use shared system memory instead, so the load succeeds and runs many times slower. Hold 2-3 GB with another program, then load the model. Expected: `No room on the GPU for the draft head, starting without it`, or the message about free graphics memory. If it loads and crawls instead (watch Shared GPU memory in Task Manager), the fallback does not work on Windows. Then SHIELD should compare free GPU memory with what the model needs before it starts the draft head. This matters most for 8 GB Windows PCs, where MTP leaves only ~150 MB free.
+3. **Crash recovery.** In the middle of a reply: `Stop-Process -Name llama-server -Force`. SHIELD should restart the server and send the message again by itself (`[SHIELD] llama-server ended during a reply` in the server log).
+4. **Nothing left behind.** Quit SHIELD during a reply; no `llama-server` may stay in Task Manager.
+5. **The GPU sizing helper** (`src/services/gpuMemory.ts`) runs Electron as plain Node. Check that the Library shows the GPU's 12 GB and the context sizes, that no console window flashes up, and that it also works in the installed build (`npm run build:win`), not only in dev.
+6. **The page check.** In Code, ask for a small web page. The result of `write_file` should say that SHIELD opened the page.
+
+**Then an experiment: two drafted tokens instead of three.** Each drafted token reserves GPU memory, so two might leave room for a window above 64K. In `profiles/models.json`, set `draftMax` to 2 in the 12 GB tier of the `-mtp` file. Measure speed, draft acceptance and peak memory at 64K against three, with the same tasks; then try 80K and 96K. Keep it only if every task still passes: reliability comes before speed. If it stays, raise `catalogVersion` and put the numbers in `notes`. Leave the main cache at `q8_0`: with 4 bits, the 8 GB card's code task fell from 6 of 6 to 2 of 4.
+
+Write the results here in place of this list.
+
 ## Update — 2026-12-13 → 14: Code mode on the phone (start here for phone work)
 
 Run SHIELD Code on the PC from the phone: start sessions in project folders, continue them, approve and stop, from anywhere on Tailscale. Plan file: Phase 5 in the tracker doc. Team stays on the desktop for now.
@@ -69,7 +86,9 @@ The work comes in phases, one PR each:
 1. **Done (PR #85).** The data file, its check and the resolver, with no behavior change. Tests prove every library file loads with the same arguments as before.
 2. **Done (PR #86).** `tiers` (settings per GPU size), `speculative` (ngram-mod, PrismML's `draft-mtp`, or none) and `sampling.minP` (`--min-p`) from the profile, and a per-model `toolTemperatureCap`. A load reads the server's `--help` once per binary and falls back from `draft-mtp` to `ngram-mod` on a build without it. Bonsai 2.5 gets the `-mtp` file (picked from 12 GB), a 12 GB tier (64k, 1024-token batches, MTP for the `-mtp` file) and its model card's sampling.
    - **Measured on the RTX 4070, 2026-12-14** (prism-b12128 installed as the managed runtime; the app, Code, Auto; write a script, fix two bugs, one exact edit): 3 of 3 with MTP and 3 of 3 without. Decode 65 tok/s with `draft-mtp` (69% of drafts accepted) against 36 without drafting, 1.8x; prompt reading 865 against 972 tok/s. 64k loaded in 11.0 GB with MTP (9.9 without; ~1.3 GB of that is the desktop), peak 11.1 of 12.3 GB.
-   - Not measured: 32k and 48k (smaller than the 64k that fits), and the 8 GB tier with the new sampling on the 2070.
+   - Not measured: 32k and 48k (smaller than the 64k that fits).
+   - **MTP on 8 GB, 2026-12-30** (RTX 2070 SUPER, prism-b12128, the catalog's sampling). The `-mtp` file is now picked from 8 GB, with its own tier: 32k, one drafted token, a 4-bit cache for the draft head only, 128-token batches. ~50 tok/s against ~34 without the head, 7.6 of 8 GB used. Five short Code tasks: 5 of 5. A build-and-review task: 11 of 11 checks, 21 minutes. A ten-message website conversation with a non-technical user: 15 minutes, no timeouts. With no room for the head the model loads without it; a server that crashes is restarted and the message sent again (`llamaServer/serverProcess.ts`, `serverExit.ts`).
+   - Not tried: the recovery and the GPU sizing helper (`gpuMemory.ts`) on Windows and on the 4070. Someone who has only the plain file installed is not told about the faster one.
 3. **Done (PR #87).** **Settings › Runtime › Model profiles › Check for model updates** fetches `profiles/models.json` from `main`; a valid, newer copy applies from the next start, with Undo. The how-to is in [MODEL_PROFILES.md](./MODEL_PROFILES.md) › Updates without a release. The per-model override that was missing is **Draft ahead (MTP)** in the Library's context menu. Context size per model and custom sampling were already settings.
    - **Tried in the app on the 4070, 2026-12-14,** against a local test feed (`SHIELD_PROFILE_FEED`; version 3 with one extra model and one changed). Check listed the changes, Use it and Restart now brought version 3 in, and the Library showed the extra model. Back to the built-in profiles and a restart restored version 2. Turning MTP off for Bonsai 2.5 reloaded it without `--spec-type` (9.85 GB instead of 11.06 GB), and turning it back on restored `draft-mtp`.
 4. **Only if phase 2's 48K–64K runs call for it.** Compaction thresholds per profile.

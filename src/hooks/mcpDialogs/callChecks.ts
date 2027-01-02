@@ -88,12 +88,22 @@ export const REWRITE_WARNING_MS = 10 * 60_000;
  */
 export const REWRITE_KEEPS = 0.9;
 
+/**
+ * Content that stands for the text of a sent-back rewrite. Told to send
+ * empty content instead, Bonsai 2.5 MTP found that made no sense, deleted
+ * the files and wrote them again in full (2026-12-30)
+ */
+export const HELD_TEXT = "USE_HELD_TEXT";
+
 export const rewriteMessage = (
   path: string,
   size: number,
   canAppend: boolean
 ) =>
-  `Not run: ${path} already exists (${size.toLocaleString("en-US")} characters). ${canAppend ? "To add to its end, use append_file with only the new text. To change it, use" : "Change it with"} edit_file, replacing only the lines that need to change: rewriting resends the whole file into your context and can drop code that works. If most of the file really has to change, tell the user why, then send the same write_file again.`;
+  `Not run: ${path} already exists (${size.toLocaleString("en-US")} characters). ${canAppend ? "To add to its end, use append_file with only the new text. To change it, use" : "Change it with"} edit_file, replacing only the lines that need to change: rewriting resends the whole file into your context and can drop code that works. If most of the file really has to change, tell the user why. SHIELD is holding the text you sent: to write it as it is, call write_file with this path and the content ${HELD_TEXT}, without sending the text again.`;
+
+export const nothingHeld = (path: string) =>
+  `Not run: SHIELD is not holding any text for ${path}, and writing this would erase it. Send write_file with the whole content.`;
 
 export const ambiguousMessage = (path: string, found: AmbiguousEdit) =>
   `Not run: the oldText of edit ${found.edit} is in ${path} ${found.lines.length} times (lines ${found.lines.join(", ")}), and edit_file changes only the first. Nothing was changed. Send the edit again with an oldText that matches one place only: include a line that is unique to the place you mean, such as the heading above it.`;

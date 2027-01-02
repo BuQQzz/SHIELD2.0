@@ -16,6 +16,7 @@ import {
   type ModelMetadata,
   type ModelOption,
 } from "@/config/models";
+import { findBetterFile } from "@/config/betterFile";
 import { useModelDownload } from "@/hooks/useModelDownload";
 import { useHardwareInfo } from "@/hooks/useHardwareInfo";
 import { DeleteModelDialog } from "@/components/models/DeleteModelDialog";
@@ -77,6 +78,7 @@ export function ModelLibraryPage({
 
   const {
     installedModels,
+    installedFiles,
     startDownload,
     cancelDownload,
     deleteModel,
@@ -212,6 +214,11 @@ export function ModelLibraryPage({
                     hardware={hardware}
                     isRecommended={recommended?.id === model.id}
                     isInstalled={isInstalled(model.id)}
+                    better={findBetterFile(
+                      model,
+                      installedFiles[model.id] ?? [],
+                      hardware
+                    )}
                     isCurrent={model.id === currentModelId}
                     isLoaded={model.id === currentModelId && isModelLoaded}
                     isModelLoading={isModelLoading}

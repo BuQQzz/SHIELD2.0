@@ -9,6 +9,8 @@ import type { ToolDefinition } from "../../types/prompts.js";
 import {
   CLEAR_TO,
   clearingWorthIt,
+  LOCAL_MIN_CLEAR_SHARE,
+  MIN_CLEAR_SHARE,
   mustCompactAt,
   COMPACT_AT,
   compactHistory,
@@ -58,6 +60,10 @@ export abstract class RoomMaking extends ServerRequests {
     // As the last request sent it: the note goes on from there (noteBody)
     const sent = this.history;
     const sentFloor = this.thoughtFloor;
+    // Its system message too: going back to a reopened chat's saved capsule
+    // (below) changes it, and the server read 23K tokens again for the note,
+    // 69 s, in every reopened chat (2026-12-30)
+    const sentSystem = this.systemContent();
     if (this.makeRoomCheaply(nextMessage.length)) return;
 
     onProgress?.({ phase: "summarising" });
@@ -80,6 +86,7 @@ export abstract class RoomMaking extends ServerRequests {
       ),
       async () =>
         (written = await this.writeNote(
+          sentSystem,
           sent,
           sentFloor,
           nextMessage,
@@ -177,7 +184,14 @@ export abstract class RoomMaking extends ServerRequests {
     if (optional) {
       const freed = before.chars - this.historyChars();
       if (
-        !clearingWorthIt(before.tokens, nextMessageChars, size, mustAt, freed)
+        !clearingWorthIt(
+          before.tokens,
+          nextMessageChars,
+          size,
+          mustAt,
+          freed,
+          this.endpoint ? MIN_CLEAR_SHARE : LOCAL_MIN_CLEAR_SHARE
+        )
       ) {
         this.history = before.history;
         this.lastContextTokens = before.tokens;

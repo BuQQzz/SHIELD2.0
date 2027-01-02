@@ -87,13 +87,21 @@ export function speculativeArgs(
       >;
       return [
         "--spec-type",
-        "draft-mtp",
+        mtp.alsoFromText ? "draft-mtp,ngram-mod" : "draft-mtp",
         "--spec-draft-n-min",
         String(mtp.draftMin ?? 0),
         "--spec-draft-n-max",
         String(mtp.draftMax ?? 3),
         "--spec-draft-p-min",
         String(mtp.pMin ?? 0),
+        ...(mtp.draftCacheType
+          ? [
+              "--spec-draft-type-k",
+              mtp.draftCacheType,
+              "--spec-draft-type-v",
+              mtp.draftCacheType,
+            ]
+          : []),
       ];
     }
     default:
@@ -190,14 +198,32 @@ export function buildServerArgs(options: LaunchOptions): string[] {
   ];
 }
 
-/** The server's environment: SHIELD's, with CUDA graphs off if the placement says so */
+/**
+ * Least tokens between the points a server can resume reading from. Models
+ * with recurrent layers (Bonsai 2 and 2.5) go back only to a saved point, and
+ * the default of 8,192 left a reopened chat, read in one go, with almost none:
+ * the first clearing read 10,564 tokens again, 27 s, against 5,031, 14 s, with
+ * 1,024 (Bonsai 2.5 MTP, 2026-12-30). Each point takes ~150 MB of RAM; the
+ * server's cap of 32 points stays.
+ */
+const CHECKPOINT_SPACING = "1024";
+
+/**
+ * The server's environment: SHIELD's, with closer resume points (as a
+ * variable, which a build without the setting ignores; a flag would stop it
+ * from starting) and CUDA graphs off if the placement says so
+ */
 export function serverEnv(
   placement: ServerPlacement | undefined,
   env: NodeJS.ProcessEnv = process.env
 ): NodeJS.ProcessEnv {
-  return placement?.cudaGraphs === false
-    ? { ...env, GGML_CUDA_DISABLE_GRAPHS: "1" }
-    : env;
+  return {
+    LLAMA_ARG_CHECKPOINT_MIN_SPACING_NT: CHECKPOINT_SPACING,
+    ...env,
+    ...(placement?.cudaGraphs === false
+      ? { GGML_CUDA_DISABLE_GRAPHS: "1" }
+      : {}),
+  };
 }
 
 /**

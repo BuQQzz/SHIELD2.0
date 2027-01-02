@@ -206,6 +206,19 @@ export abstract class ChatReply extends ChatSend {
         );
       }
       a.restartAfterStall = true;
+    } else if (
+      !a.signal.aborted &&
+      // fetch's error for a broken connection
+      error instanceof TypeError &&
+      (await this.serverDied(2000))
+    ) {
+      appendServerLog("[SHIELD] llama-server ended during a reply");
+      if (a.restarts > 0) {
+        throw new Error(
+          "The model's server stopped while answering, also after a restart. Load the model again, or choose a smaller context size."
+        );
+      }
+      a.restartAfterStall = true;
     } else if (!a.signal.aborted) throw error;
   }
 

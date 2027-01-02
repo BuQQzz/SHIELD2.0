@@ -2,10 +2,10 @@
  * Local model files and this machine's hardware (main process only)
  *
  * Models run on llama-server; node-llama-cpp is kept for what it reads
- * without running a model: GPU memory, and GGUF files for context plans.
+ * without running a model: GPU memory (gpuMemory.ts), and GGUF files for
+ * context plans.
  */
 
-import { getLlama, type Llama } from "node-llama-cpp";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -14,6 +14,7 @@ import {
   isRuntimeAvailable,
   type HardwareInfo,
 } from "../config/models.js";
+import { readGpuMemory } from "./gpuMemory.js";
 import {
   chooseInstalledFile,
   findGgufFiles,
@@ -24,18 +25,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const defaultModelsDir = path.join(__dirname, "..", "..", "models");
 
 let modelsDir: string | undefined;
-let bindings: Promise<Llama> | null = null;
+let gpuMemory: Promise<number | null> | null = null;
 
 /** The folder library models are found in (Settings › models folder) */
 export function setModelsDir(dir: string | undefined): void {
   modelsDir = dir;
 }
 
-/** The llama.cpp bindings, loaded once: for VRAM and reading GGUF insights */
-export function getLlamaBindings(): Promise<Llama> {
-  bindings ??= getLlama();
-  bindings.catch(() => (bindings = null));
-  return bindings;
+/** Total GPU memory in bytes, asked once; null when there is no GPU backend */
+export function getGpuMemory(): Promise<number | null> {
+  gpuMemory ??= readGpuMemory();
+  gpuMemory.catch(() => (gpuMemory = null));
+  return gpuMemory;
 }
 
 /**
@@ -44,10 +45,8 @@ export function getLlamaBindings(): Promise<Llama> {
  */
 export async function getHardwareInfo(): Promise<HardwareInfo> {
   const ramGB = nominalGB(os.totalmem());
-  const llama = await getLlamaBindings();
-  if (llama.gpu === false) return { vramGB: null, ramGB };
-  const { total } = await llama.getVramState();
-  return { vramGB: nominalGB(total), ramGB };
+  const total = await getGpuMemory();
+  return { vramGB: total === null ? null : nominalGB(total), ramGB };
 }
 
 /**

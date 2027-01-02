@@ -204,6 +204,7 @@ export abstract class ServerRequests extends ServerProcess {
    * (noteBody).
    */
   protected async writeNote(
+    system: string,
     turns: ChatMessage[],
     floor: number,
     nextMessage: string,
@@ -213,7 +214,7 @@ export abstract class ServerRequests extends ServerProcess {
     const result = await this.completion(
       {
         ...noteBody(
-          this.systemContent(),
+          system,
           turns,
           nextMessage,
           this.nativeTools,

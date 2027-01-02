@@ -89,6 +89,14 @@ describe("installed files", () => {
     expect(name(null)).toBe("Qwen3.8-27B-Q4_K_M.gguf");
   });
 
+  it("loads the faster file once it is beside the plain one", () => {
+    const bonsai = getModelById("bonsai-2.5-27b")!;
+    const plain = path.join(root, "Ternary-Bonsai-2.5-27B-PTQ1_0.gguf");
+    const mtp = path.join(root, "Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf");
+    expect(chooseInstalledFile(bonsai, [plain], 8)?.path).toBe(plain);
+    expect(chooseInstalledFile(bonsai, [plain, mtp], 8)?.path).toBe(mtp);
+  });
+
   it("falls back to whatever quantization is installed", () => {
     const qwen = getModelById("qwen3.8-27b")!;
     const onlyQ4 = [path.join(root, "x", "Qwen3.8-27B-UD-Q4_K_M.gguf")];

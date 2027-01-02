@@ -12,6 +12,7 @@ import {
   endsByAnnouncing,
 } from "./mcpRetryPolicy";
 import { runReminder } from "./runReminder";
+import { pagesToFix } from "./toolLoop/pageCheck";
 import { PROGRESS_MIN_STEPS } from "./toolLoop/repeatChecks";
 import { describeCall } from "./toolLoop/callSignature";
 import type { MCPMessageHandlerProps } from "./toolLoop/toolLoopProps";
@@ -36,7 +37,8 @@ export {
   unrunToolCallsNote,
 } from "./toolLoop/callSignature";
 
-export { READ_LINES_MAX, withPageCheck } from "./toolLoop/runToolCall";
+export { READ_LINES_MAX } from "./toolLoop/runToolCall";
+export { finishedPages, withPageCheck } from "./toolLoop/pageCheck";
 
 /**
  * Process AI response for tool calls
@@ -94,6 +96,17 @@ export async function processMCPToolCalls(
         if (typeof again === "string" && again.trim() !== "") {
           content = again;
           round--; // No call ran: the asking takes no round
+          continue;
+        }
+      }
+      const pageProblem = isStopped?.()
+        ? null
+        : await pagesToFix(state.pages, state.notRun);
+      if (pageProblem) {
+        const again = await continueConversation(pageProblem);
+        if (typeof again === "string" && again.trim() !== "") {
+          content = again;
+          round--; // No call ran: the telling takes no round
           continue;
         }
       }

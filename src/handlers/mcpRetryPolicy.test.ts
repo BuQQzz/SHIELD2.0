@@ -95,3 +95,22 @@ describe("buildActNowPrompt", () => {
     expect(buildActNowPrompt(true)).toContain("Make that tool call now.");
   });
 });
+
+describe("endsByAnnouncing with an offer", () => {
+  it("leaves an offer that waits for the user alone", async () => {
+    const { endsByAnnouncing } = await import("./mcpRetryPolicy");
+    for (const offer of [
+      "Fixed! And if (555) 867-0142 isn't actually your number, just tell me the right one and I'll update all four places again.",
+      "Send me the form ID and I'll add it for you.",
+      "Once you have the ID, I'll update the page.",
+      "It is fixed. If she spots anything else that looks off, describe what she sees (or take a screenshot and send it over) and I'll fix it.",
+    ]) {
+      expect(endsByAnnouncing(offer)).toBe(false);
+    }
+    expect(endsByAnnouncing("Found it. Now let me fix the page.")).toBe(true);
+    expect(endsByAnnouncing("I'll update all four places now.")).toBe(true);
+    expect(endsByAnnouncing("If I read the file first, I'll fix it.")).toBe(
+      true
+    );
+  });
+});

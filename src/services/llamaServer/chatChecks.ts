@@ -80,17 +80,21 @@ export abstract class ChatChecks extends ChatReply {
     // tends to send the same large call again. Dropped, and sent once more
     // asking for smaller pieces, as opencode does on an output limit
     // (research, 2026-11-23)
+    // A local model's native call too: SHIELD closes its tags itself, so
+    // cutOffToolCall never saw it was cut. Half a page of Bonsai 2.5's was
+    // saved as if whole (website test, 2026-12-29)
     // A provider that drops a cut call leaves an empty reply: told from a
     // thought-out one by where the tokens went (replyLimits.ts callDropped)
     const atLimit =
-      this.endpoint !== null &&
+      (this.endpoint !== null || this.nativeTools.length > 0) &&
       !a.signal.aborted &&
       a.finishReason === "length";
     const cutAt = !atLimit
       ? null
       : a.reply.trim() !== ""
         ? cutCallStart(a.reply)
-        : callDropped(
+        : this.endpoint &&
+            callDropped(
               a.final?.usage as Usage | undefined,
               a.thinking.length,
               typeof a.requestBody.max_tokens === "number"
@@ -99,7 +103,7 @@ export abstract class ChatChecks extends ChatReply {
             )
           ? 0
           : null;
-    if (this.endpoint && cutAt !== null) {
+    if (cutAt !== null) {
       if (!a.message.includes(CUT_CALL_NOTE)) {
         appendServerLog(
           `[SHIELD] the reply reached its output limit inside a tool call (${a.reply.length - cutAt} chars of it): dropped and sent once more asking for smaller pieces`
@@ -108,7 +112,7 @@ export abstract class ChatChecks extends ChatReply {
         return this.chat(a.message + CUT_CALL_NOTE, a.options, a.restarts);
       }
       throw new Error(
-        `${this.endpoint.model} reached its reply limit in the middle of a tool call, twice. Ask it to write the file in smaller parts.`
+        `${this.endpoint?.model ?? "The model"} reached its reply limit in the middle of a tool call, twice. Ask it to write the file in smaller parts.`
       );
     }
     // "length" far short of the limit: the provider ended the reply, not the

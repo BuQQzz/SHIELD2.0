@@ -4,6 +4,7 @@ import type {
   ConversationMetadata,
 } from "../../src/types/conversation";
 import type { ProvidersAPI } from "../../src/types/electron";
+import type { PageReport } from "../services/pageCheck";
 
 export interface ConversationAPI {
   save: (
@@ -45,7 +46,7 @@ export interface ConversationAPI {
   }>;
   /** What SHIELD sees of a project, for drafting AGENTS.md */
   projectFacts: (folder: string) => Promise<string>;
-  checkPage: (file: string) => Promise<{ errors: string[]; blocked: string[] }>;
+  checkPage: (file: string) => Promise<PageReport>;
 }
 
 interface Project {

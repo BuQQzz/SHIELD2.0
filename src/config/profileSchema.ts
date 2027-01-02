@@ -77,6 +77,8 @@ const SPECULATIVE: Spec = {
     draftMin: num(0, 16, { integer: true, optional: true }),
     draftMax: num(1, 16, { integer: true, optional: true }),
     pMin: num(0, 1, { optional: true }),
+    draftCacheType: optional(str({ values: ["q4_0"] })),
+    alsoFromText: optional({ kind: "literal", value: true }),
   },
 };
 

@@ -19,7 +19,9 @@ import { ambiguousEdit, relaxedEdits } from "@/utils/editMatches";
 import type { MCPToolResult } from "@/types/electron";
 import {
   ambiguousMessage,
+  HELD_TEXT,
   NOT_FOUND,
+  nothingHeld,
   requestStart,
   REWRITE_KEEPS,
   REWRITE_MIN_BYTES,
@@ -42,16 +44,27 @@ export function useCallChecks(
   /** Files the model wrote, edited or moved since SHIELD started (canonical paths) */
   const modelWritten = useRef<Set<string>>(new Set());
 
+  /**
+   * When each file was last sent back as a rewrite, and the text it came
+   * with (canonical path). Confirming took the whole file again: 54 and 53 s
+   * for the page and stylesheet of a small website (2026-12-30)
+   */
+  const rewriteWarned = useRef<Map<string, { at: number; text: string }>>(
+    new Map()
+  );
+
   const noteWrite = useCallback(
     (tool: string, args: Record<string, unknown>, result: MCPToolResult) => {
       const path = writtenPath(tool, args, result);
-      if (path) modelWritten.current.add(canonicalPath(path, workspaceFolder));
+      if (!path) return;
+      const key = canonicalPath(path, workspaceFolder);
+      modelWritten.current.add(key);
+      // Text kept for a file that has changed since would undo the change
+      const warned = rewriteWarned.current.get(key);
+      if (warned) warned.text = "";
     },
     [workspaceFolder]
   );
-
-  /** When each file was last sent back as a rewrite (canonical path) */
-  const rewriteWarned = useRef<Map<string, number>>(new Map());
 
   /**
    * The reason to send back a write_file that would replace a sizeable
@@ -59,7 +72,8 @@ export function useCallChecks(
    * model's context and has dropped working code ("a clean, working
    * version" that became a "simpler version"); the fix is usually a few
    * lines of edit_file. Sent back once: the same write within the next
-   * minutes goes through, for a file that really changes throughout.
+   * minutes goes through, for a file that really changes throughout. Sent
+   * with HELD_TEXT, it takes the text that was sent back.
    */
   const rewriteWarning = useCallback(
     async (
@@ -69,8 +83,13 @@ export function useCallChecks(
     ): Promise<string | "ask" | null> => {
       if (tool !== "write_file" || typeof args.path !== "string") return null;
       const key = canonicalPath(args.path, workspaceFolder);
-      const warnedAt = rewriteWarned.current.get(key);
-      const resent = warnedAt && Date.now() - warnedAt < REWRITE_WARNING_MS;
+      const warned = rewriteWarned.current.get(key);
+      const resent = warned && Date.now() - warned.at < REWRITE_WARNING_MS;
+      const text = typeof args.content === "string" ? args.content : "";
+      const asksForHeld = ["", HELD_TEXT].includes(text.trim());
+      // Before anything shows or runs the call: it is now the whole write
+      if (resent && asksForHeld && warned.text) args.content = warned.text;
+      else if (text.trim() === HELD_TEXT) return nothingHeld(args.path);
       try {
         const info = await callTool({
           serverName: "filesystem",
@@ -84,6 +103,8 @@ export function useCallChecks(
           resultPayload(info.data).match(/\bsize:\s*(\d+)/i)?.[1]
         );
         if (!(size > REWRITE_MIN_BYTES)) return null;
+        // Nothing was kept to write: never blank the file instead
+        if (resent && !args.content) return nothingHeld(args.path);
         if (resent) {
           const read = await callTool({
             serverName: "filesystem",
@@ -97,7 +118,7 @@ export function useCallChecks(
           );
           return kept < REWRITE_KEEPS ? "ask" : null;
         }
-        rewriteWarned.current.set(key, Date.now());
+        rewriteWarned.current.set(key, { at: Date.now(), text });
         return rewriteMessage(args.path, size, canAppend);
       } catch {
         return null;

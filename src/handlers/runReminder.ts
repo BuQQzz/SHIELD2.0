@@ -42,6 +42,13 @@ const SYNTAX_ONLY =
   /-m\s+py_compile|-m\s+compileall|\bnode\s+(--check|-c)\b|\bbash\s+-n\b|\bsh\s+-n\b|\bphp\s+-l\b|\bruby\s+-c\b/;
 
 /**
+ * Code inside the command itself: a heredoc, or -e / -c. Bonsai 2.5 MTP
+ * tested main.js from a script it wrote with `cat > test.js <<'EOF'` and was
+ * told that nothing had run it (2026-12-30)
+ */
+const INLINE_CODE = /<<-?\s*['"]?\w+|\s-[ec]\s+['"]/;
+
+/**
  * The changed files a command runs: all of them for a test runner, else
  * those it names (or imports by name) after an interpreter. A syntax check
  * runs none of them.
@@ -50,11 +57,14 @@ export function filesRun(command: string, changed: Iterable<string>): string[] {
   const names = [...changed];
   if (TEST_RUNNER.test(command)) return names;
   if (!INTERPRETER.test(command)) return [];
+  const inline = INLINE_CODE.test(command);
   // Each piece of the command line on its own: `python3 -m py_compile
   // spend.py && python3 spend.py list` runs it in the second piece
   const pieces = command
     .split(/&&|\|\||;|\n/)
     .filter((piece) => INTERPRETER.test(piece) && !SYNTAX_ONLY.test(piece));
+  // A test written and run in one command names the file in its own code
+  if (inline && pieces.length > 0) pieces.push(command);
   return names.filter((name) => {
     const stem = name.replace(/\.[^.]+$/, "");
     const word = (text: string) =>
@@ -65,6 +75,18 @@ export function filesRun(command: string, changed: Iterable<string>): string[] {
       (piece) => word(name).test(piece) || word(stem).test(piece)
     );
   });
+}
+
+/**
+ * The user's message says to leave the code unrun: "Do not run it". No
+ * reminder then: reminded all the same, Bonsai 2.5 MTP only gave its answer a
+ * second time. Asked to follow the code by hand instead, it passed as often
+ * (5 of 5) but took 211 s against 124 s (2026-12-30).
+ */
+export function saidNotToRun(message: string): boolean {
+  return /\b(do\s+not|don['’]?t|never|without)\s+(ever\s+|actually\s+)?(run|execut)(e|ning|ing)?\b/i.test(
+    message
+  );
 }
 
 /** Sent once, when the model answers with changed code that never ran */
