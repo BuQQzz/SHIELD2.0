@@ -76,19 +76,13 @@ export function registerModelHandlers() {
   // List installed models - returns model IDs from catalog that are installed
   ipcMain.handle("model:list-installed", async () => {
     try {
-      // Check each model in the catalog to see if it's installed
-      const installedModelIds: string[] = [];
-      for (const model of MODEL_CATALOG) {
-        const isInstalled = await modelDownloadService.isModelInstalled(model);
-        if (isInstalled) {
-          installedModelIds.push(model.id);
-        }
-      }
+      const files = await modelDownloadService.listInstalledFiles();
+      const installedModelIds = Object.keys(files);
       console.log(
         `[modelHandlers] Found ${installedModelIds.length} installed models:`,
         installedModelIds
       );
-      return { success: true, models: installedModelIds };
+      return { success: true, models: installedModelIds, files };
     } catch (error) {
       console.error("Failed to list installed models:", error);
       return {

@@ -85,9 +85,9 @@ class ModelDownloadService {
       throw new Error(`Model ${model.displayName} is already downloading`);
     }
 
-    // Check if model already exists
-    const isInstalled = await this.isModelInstalled(model);
-    if (isInstalled) {
+    // Another file of the model may be there: this one can suit the GPU better
+    const installed = await this.listInstalledFiles();
+    if (installed[model.id]?.includes(file.name)) {
       throw new Error(`Model ${model.displayName} is already installed`);
     }
 
@@ -127,6 +127,11 @@ class ModelDownloadService {
    */
   async listInstalledModels(): Promise<string[]> {
     return this.fileManager.listInstalledModels();
+  }
+
+  /** The installed files of each model, by model id */
+  async listInstalledFiles(): Promise<Record<string, string[]>> {
+    return this.fileManager.listInstalledFiles();
   }
 
   /**

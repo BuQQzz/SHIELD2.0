@@ -45,6 +45,16 @@ describe("ModelFileManager", () => {
     );
   });
 
+  it("names the files each model has, under their catalog names", async () => {
+    await touch("a/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf");
+    await touch("b/Qwen3.8-27B-Q4_K_M.gguf");
+
+    expect(await manager.listInstalledFiles()).toEqual({
+      "bonsai-2.5-27b": ["Ternary-Bonsai-2.5-27B-PTQ1_0.gguf"],
+      "qwen3.8-27b": ["Qwen3.8-27B-UD-Q4_K_M.gguf"],
+    });
+  });
+
   it("moves every installed quantization to the Recycle Bin, nothing else", async () => {
     await touch("a/Qwen3.8-27B-Q4_K_M.gguf");
     await touch("b/Qwen3.8-27B-UD-IQ3_XXS.gguf");

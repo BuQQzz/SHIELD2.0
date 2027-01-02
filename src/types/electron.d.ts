@@ -866,6 +866,8 @@ export interface ModelDownloadAPI {
   listInstalled: () => Promise<{
     success: boolean;
     models?: string[];
+    /** Catalog names of each installed model's files on disk, by model id */
+    files?: Record<string, string[]>;
     error?: string;
   }>;
   isInstalled: (
